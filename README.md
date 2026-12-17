@@ -83,6 +83,12 @@ powershell -ExecutionPolicy Bypass -File .\install-spellbook.ps1
 
 Licensed under **GPL-3.0-or-later** (matching `Cargo.toml`).
 
-## Credits
+## Credits & Open-Source Repositories
 
-Hardware protocol research and ASUS ATKACPI endpoint documentation inspired by [seerge/g-helper](https://github.com/seerge/g-helper).
+Spellbook stands on the shoulders of awesome open-source projects — huge credit to all of them:
+
+- **[seerge/g-helper](https://github.com/seerge/g-helper)** — The pioneering lightweight ASUS ROG/TUF control tool whose `\\.\ATKACPI` endpoints, USB HID Aura packets, fan curves, GPU Eco/MUX control, Fn-key WMI/HID listeners, and ASUS driver update architecture our pure-Rust backend is modeled directly on.
+- **[kanishka-wijesuriya/Arsenal](https://github.com/kanishka-wijesuriya/Arsenal)** — Open-source ASUS control center (built on G-Helper) that inspired our ETW kernel FPS monitor (`EtwFpsMonitor`), `AsusSplendid.exe` GameVisual integration, mic/audio helpers, and driver update matching.
+- **[namazso/PawnIO](https://github.com/namazso/PawnIO) & [namazso/PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)** — Signed sandboxed Windows kernel driver and embedded `RyzenSMU.bin` / `IntelMSR.bin` modules powering real hardware CPU wattage and AMD Ryzen Curve Optimizer undervolting.
+- **Core Stack & Crates:** [tauri-apps/tauri](https://github.com/tauri-apps/tauri), [microsoft/windows-rs](https://github.com/microsoft/windows-rs), [GuillaumeGomez/sysinfo](https://github.com/GuillaumeGomez/sysinfo), [ruabmbua/hidapi-rs](https://github.com/ruabmbua/hidapi-rs), [lucide-icons/lucide](https://github.com/lucide-icons/lucide), [facebook/react](https://github.com/facebook/react), and [vitejs/vite](https://github.com/vitejs/vite).
+- **Optional External Tools (user-supplied for optional trimmed intro clips):** [yt-dlp/yt-dlp](https://github.com/yt-dlp/yt-dlp) & [FFmpeg/FFmpeg](https://github.com/FFmpeg/FFmpeg).
