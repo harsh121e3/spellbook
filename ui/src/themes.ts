@@ -1,0 +1,512 @@
+import type { BuiltinThemeId, CustomTheme, ThemeId } from "./types";
+
+export interface ThemeDef {
+  id: BuiltinThemeId;
+  name: string;
+  subtitle: string;
+  category: "neutral" | "signature";
+  previewGradient: string;
+  accent: string;
+  secondary: string;
+  emblemPath: string;
+  vars: Record<string, string>;
+}
+
+export type SurfaceAppearance = "system" | "dark" | "light";
+
+const APPEARANCE_STORAGE_KEY = "spellbook_surface_appearance";
+
+export function loadSavedAppearance(): SurfaceAppearance {
+  try {
+    const v = window.localStorage.getItem(APPEARANCE_STORAGE_KEY);
+    if (v === "system" || v === "dark" || v === "light") return v;
+  } catch {
+    // ignore
+  }
+  return "dark";
+}
+
+export function saveAppearance(mode: SurfaceAppearance): void {
+  try {
+    window.localStorage.setItem(APPEARANCE_STORAGE_KEY, mode);
+  } catch {
+    // ignore
+  }
+}
+
+export const THEMES: ThemeDef[] = [
+  {
+    id: "dark",
+    name: "Dark",
+    subtitle: "Crisp high-contrast minimal dark",
+    category: "neutral",
+    previewGradient: "linear-gradient(135deg, #272B34, #121419 65%, #1E222B)",
+    accent: "#6EA8FF",
+    secondary: "#5EEAD4",
+    emblemPath: "M16,4 A12,12 0 1 0 16,28 A12,12 0 1 0 16,4",
+    vars: {
+      "--bg-app": "#0E1014",
+      "--bg-bar": "rgba(18, 20, 26, 0.94)",
+      "--bg-card": "rgba(25, 28, 36, 0.9)",
+      "--bg-card-hover": "rgba(34, 38, 48, 0.95)",
+      "--bg-sunken": "rgba(14, 16, 22, 0.9)",
+      "--border-subtle": "rgba(255, 255, 255, 0.08)",
+      "--border-strong": "rgba(255, 255, 255, 0.2)",
+      "--text-primary": "#F4F6FA",
+      "--text-secondary": "#BAC2D2",
+      "--text-muted": "#7E8799",
+      "--accent": "#6EA8FF",
+      "--accent-2": "#5EEAD4",
+      "--accent-glow": "0 0 18px rgba(110, 168, 255, 0.22)",
+      "--radius-card": "14px",
+      "--radius-ctrl": "10px",
+      "--font-display": "'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif",
+    },
+  },
+  {
+    id: "light",
+    name: "Light",
+    subtitle: "Clean daylight minimal",
+    category: "neutral",
+    previewGradient: "linear-gradient(135deg, #FFFFFF, #EBF0F8 65%, #D7E0EE)",
+    accent: "#2563EB",
+    secondary: "#0D9488",
+    emblemPath: "M16,4 A12,12 0 1 0 16,28 A12,12 0 1 0 16,4",
+    vars: {
+      "--bg-app": "#F3F5FA",
+      "--bg-bar": "rgba(255, 255, 255, 0.95)",
+      "--bg-card": "rgba(255, 255, 255, 0.96)",
+      "--bg-card-hover": "#FFFFFF",
+      "--bg-sunken": "#EAEEF6",
+      "--border-subtle": "rgba(15, 23, 42, 0.1)",
+      "--border-strong": "rgba(15, 23, 42, 0.24)",
+      "--text-primary": "#111827",
+      "--text-secondary": "#475569",
+      "--text-muted": "#64748B",
+      "--accent": "#2563EB",
+      "--accent-2": "#0D9488",
+      "--accent-glow": "0 2px 14px rgba(37, 99, 235, 0.16)",
+      "--radius-card": "14px",
+      "--radius-ctrl": "10px",
+      "--font-display": "'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif",
+    },
+  },
+  {
+    id: "system",
+    name: "System",
+    subtitle: "Follows Windows Dark/Light & accent",
+    category: "neutral",
+    previewGradient: "linear-gradient(135deg, #252A36, #141720 65%, #3B527A)",
+    accent: "#7AAEFF",
+    secondary: "#5EEAD4",
+    emblemPath: "M16,4 A12,12 0 1 0 16,28 A12,12 0 1 0 16,4 M16,4 V28",
+    vars: {
+      "--bg-app": "#0F1218",
+      "--bg-bar": "rgba(20, 23, 30, 0.94)",
+      "--bg-card": "rgba(28, 32, 42, 0.88)",
+      "--bg-card-hover": "rgba(36, 41, 54, 0.94)",
+      "--bg-sunken": "rgba(15, 18, 24, 0.88)",
+      "--border-subtle": "rgba(255, 255, 255, 0.09)",
+      "--border-strong": "rgba(122, 174, 255, 0.36)",
+      "--text-primary": "#F3F5FA",
+      "--text-secondary": "#B6C0D4",
+      "--text-muted": "#828CA0",
+      "--accent": "#7AAEFF",
+      "--accent-2": "#5EEAD4",
+      "--accent-glow": "0 0 20px rgba(122, 174, 255, 0.24)",
+      "--radius-card": "14px",
+      "--radius-ctrl": "10px",
+      "--font-display": "'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif",
+    },
+  },
+  {
+    id: "material",
+    name: "Material",
+    subtitle: "Custom accent-tinted minimal surfaces",
+    category: "neutral",
+    previewGradient: "linear-gradient(135deg, #2A2338, #14131A 65%, #483862)",
+    accent: "#7AAEFF",
+    secondary: "#7EE0C3",
+    emblemPath: "M6,10 H26 V22 H6 Z M10,14 H22",
+    vars: {
+      "--bg-app": "#121319",
+      "--bg-bar": "rgba(22, 23, 31, 0.94)",
+      "--bg-card": "rgba(30, 32, 43, 0.9)",
+      "--bg-card-hover": "rgba(39, 42, 56, 0.96)",
+      "--bg-sunken": "rgba(18, 19, 26, 0.9)",
+      "--border-subtle": "rgba(255, 255, 255, 0.09)",
+      "--border-strong": "rgba(122, 174, 255, 0.42)",
+      "--text-primary": "#F4F5FA",
+      "--text-secondary": "#C2C7D6",
+      "--text-muted": "#8A90A4",
+      "--accent": "#7AAEFF",
+      "--accent-2": "#7EE0C3",
+      "--accent-glow": "0 0 20px rgba(122, 174, 255, 0.24)",
+      "--radius-card": "16px",
+      "--radius-ctrl": "12px",
+      "--font-display": "'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif",
+    },
+  },
+  {
+    id: "liquid-glass",
+    name: "Liquid Glass",
+    subtitle: "Frosted obsidian glassmorphism",
+    category: "neutral",
+    previewGradient: "linear-gradient(135deg, rgba(168,220,255,0.6), #1A283A 52%, rgba(212,194,255,0.52))",
+    accent: "#A8DCFF",
+    secondary: "#D4C2FF",
+    emblemPath: "M16,4 L26,12 L22,26 H10 L6,12 Z M16,4 V26",
+    vars: {
+      "--bg-app": "radial-gradient(circle at 18% 12%, #233B59 0%, #101A28 48%, #1C1630 100%)",
+      "--bg-bar": "rgba(22, 34, 52, 0.56)",
+      "--bg-card": "rgba(255, 255, 255, 0.07)",
+      "--bg-card-hover": "rgba(255, 255, 255, 0.12)",
+      "--bg-sunken": "rgba(12, 20, 32, 0.44)",
+      "--border-subtle": "rgba(224, 242, 255, 0.16)",
+      "--border-strong": "rgba(168, 220, 255, 0.55)",
+      "--text-primary": "#F6FBFF",
+      "--text-secondary": "#C8DDF0",
+      "--text-muted": "#8FAAC4",
+      "--accent": "#A8DCFF",
+      "--accent-2": "#D4C2FF",
+      "--accent-glow": "0 0 26px rgba(168, 220, 255, 0.3)",
+      "--radius-card": "20px",
+      "--radius-ctrl": "12px",
+      "--font-display": "'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif",
+    },
+  },
+  {
+    id: "liquid-glass-light",
+    name: "Liquid Glass Light",
+    subtitle: "Frosted crystal light glass",
+    category: "neutral",
+    previewGradient: "linear-gradient(135deg, #FFFFFF 0%, #D4E8FF 52%, #E5DCFF 100%)",
+    accent: "#1D6BFF",
+    secondary: "#7C5CFF",
+    emblemPath: "M16,4 L26,12 L22,26 H10 L6,12 Z M16,4 V26",
+    vars: {
+      "--bg-app": "radial-gradient(circle at 18% 12%, #DCEEFF 0%, #EFF5FC 48%, #EAE4FF 100%)",
+      "--bg-bar": "rgba(255, 255, 255, 0.72)",
+      "--bg-card": "rgba(255, 255, 255, 0.64)",
+      "--bg-card-hover": "rgba(255, 255, 255, 0.86)",
+      "--bg-sunken": "rgba(222, 236, 252, 0.56)",
+      "--border-subtle": "rgba(29, 107, 255, 0.16)",
+      "--border-strong": "rgba(29, 107, 255, 0.48)",
+      "--text-primary": "#0F1B30",
+      "--text-secondary": "#334766",
+      "--text-muted": "#5C7192",
+      "--accent": "#1D6BFF",
+      "--accent-2": "#7C5CFF",
+      "--accent-glow": "0 4px 20px rgba(29, 107, 255, 0.2)",
+      "--radius-card": "20px",
+      "--radius-ctrl": "12px",
+      "--font-display": "'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif",
+    },
+  },
+  {
+    id: "arcane",
+    name: "Arcane",
+    subtitle: "Spellbook signature violet",
+    category: "signature",
+    previewGradient: "linear-gradient(135deg, #2D1B46, #110C1D 62%, #1D2948)",
+    accent: "#C8A4FF",
+    secondary: "#7BE6EA",
+    emblemPath: "M16,3 L19,13 L29,16 L19,19 L16,29 L13,19 L3,16 L13,13 Z",
+    vars: {
+      "--bg-app": "radial-gradient(circle at 50% 18%, #1F1436 0%, #0D0916 58%, #090710 100%)",
+      "--bg-bar": "rgba(18, 12, 31, 0.92)",
+      "--bg-card": "rgba(27, 19, 44, 0.84)",
+      "--bg-card-hover": "rgba(38, 28, 62, 0.92)",
+      "--bg-sunken": "rgba(14, 9, 24, 0.88)",
+      "--border-subtle": "rgba(200, 164, 255, 0.14)",
+      "--border-strong": "rgba(200, 164, 255, 0.42)",
+      "--text-primary": "#F6F0FF",
+      "--text-secondary": "#C4B4DB",
+      "--text-muted": "#8877A3",
+      "--accent": "#C8A4FF",
+      "--accent-2": "#7BE6EA",
+      "--accent-glow": "0 0 22px rgba(200, 164, 255, 0.26)",
+      "--radius-card": "15px",
+      "--radius-ctrl": "10px",
+      "--font-display": "'Cinzel', 'Georgia', 'Segoe UI', serif",
+    },
+  },
+];
+
+export function resolveSystemPrefersLight(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-color-scheme: light)").matches
+  );
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.trim().replace(/^#/, "");
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return [110, 168, 255];
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function rgba(hex: string, alpha: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function shiftHex(hex: string, delta: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n + delta)));
+  return `#${[clamp(r), clamp(g), clamp(b)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
+export function fontStackForStyle(style: CustomTheme["font_style"]): string {
+  switch (style) {
+    case "geometric":
+      return "'Bahnschrift', 'Segoe UI Variable', system-ui, sans-serif";
+    case "serif":
+      return "'Cinzel', 'Georgia', 'Times New Roman', serif";
+    case "mono":
+      return "'Cascadia Code', 'Consolas', monospace";
+    default:
+      return "'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif";
+  }
+}
+
+export function buildCustomThemeVars(ct: CustomTheme): Record<string, string> {
+  const isLight = ct.mode === "light";
+  const isGlass = ct.card_style === "glass";
+  const isSharp = ct.card_style === "sharp";
+  const isValidHex = (h?: string) => Boolean(h && /^#[0-9a-fA-F]{6}$/.test(h.trim()));
+
+  const cardOpacityPct = ct.card_opacity ?? (isGlass ? (isLight ? 64 : 44) : isLight ? 95 : 88);
+  const surfaceAlpha = Math.max(0.2, Math.min(1, cardOpacityPct / 100));
+  const hoverAlpha = Math.min(1, surfaceAlpha + 0.12);
+  const hoverSurface = shiftHex(ct.bg_surface, isLight ? 8 : 14);
+  const sunkenSurface = shiftHex(ct.bg_base, isLight ? -8 : -6);
+
+  const bgEnd = isValidHex(ct.bg_end) ? ct.bg_end!.trim() : shiftHex(ct.bg_base, isLight ? -6 : -8);
+  const angle = ct.bg_gradient_angle ?? 135;
+  const gradStyle = ct.bg_gradient_style ?? "radial";
+
+  let bgApp = ct.bg_base;
+  if (gradStyle === "linear") {
+    bgApp = `linear-gradient(${angle}deg, ${ct.bg_base} 0%, ${bgEnd} 100%)`;
+  } else if (gradStyle === "mesh") {
+    bgApp = `radial-gradient(circle at 18% 15%, ${rgba(ct.accent, isLight ? 0.22 : 0.24)} 0%, transparent 48%), radial-gradient(circle at 84% 82%, ${rgba(ct.secondary, isLight ? 0.2 : 0.22)} 0%, transparent 52%), linear-gradient(${angle}deg, ${ct.bg_base} 0%, ${bgEnd} 100%)`;
+  } else if (gradStyle === "radial") {
+    bgApp = `radial-gradient(circle at 50% 16%, ${rgba(ct.accent, isLight ? 0.14 : 0.18)} 0%, ${ct.bg_base} 56%, ${bgEnd} 100%)`;
+  }
+
+  const borderBase = isValidHex(ct.border_color_override) ? ct.border_color_override!.trim() : ct.accent;
+  const borderOp = Math.max(0.04, Math.min(1, (ct.border_opacity ?? 22) / 100));
+  const borderStrongOp = Math.min(1, borderOp + 0.34);
+  const borderW = ((ct.border_width ?? 10) / 10).toFixed(1);
+  const blurPx = ct.card_blur ?? (isGlass ? 22 : 14);
+  const cardRadius = ct.card_radius ?? (isSharp ? 6 : isGlass ? 20 : 14);
+  const ctrlRadius = ct.control_radius ?? (isSharp ? 5 : isGlass ? 12 : 10);
+  const glowInt = Math.max(0, Math.min(100, ct.glow_intensity ?? (ct.card_style === "neon" ? 52 : 32)));
+  const glowAlpha = ((glowInt / 100) * (isLight ? 0.42 : 0.65)).toFixed(2);
+  const glowSpread = Math.round(10 + (glowInt / 100) * 28);
+
+  const fontFam = ct.custom_font_family?.trim()
+    ? `'${ct.custom_font_family.trim().replace(/'/g, "")}', ${fontStackForStyle(ct.font_style)}`
+    : fontStackForStyle(ct.font_style);
+
+  return {
+    "--bg-app": bgApp,
+    "--bg-bar": rgba(ct.bg_base, Math.min(0.98, surfaceAlpha + 0.08)),
+    "--bg-card": rgba(ct.bg_surface, surfaceAlpha),
+    "--bg-card-hover": rgba(hoverSurface, hoverAlpha),
+    "--bg-sunken": rgba(sunkenSurface, Math.max(0.35, surfaceAlpha - 0.04)),
+    "--border-subtle": rgba(borderBase, borderOp),
+    "--border-strong": rgba(borderBase, borderStrongOp),
+    "--text-primary": isValidHex(ct.text_primary_override)
+      ? ct.text_primary_override!.trim()
+      : isLight
+        ? "#101726"
+        : "#F4F6FA",
+    "--text-secondary": isLight ? "#3E4C66" : "#BDC6D9",
+    "--text-muted": isValidHex(ct.text_muted_override)
+      ? ct.text_muted_override!.trim()
+      : isLight
+        ? "#64748B"
+        : "#8692AA",
+    "--accent": ct.accent,
+    "--accent-2": ct.secondary,
+    "--accent-glow": glowInt > 0 ? `0 0 ${glowSpread}px ${rgba(ct.accent, Number(glowAlpha))}` : "none",
+    "--radius-card": `${cardRadius}px`,
+    "--radius-ctrl": `${ctrlRadius}px`,
+    "--custom-card-blur": `${blurPx}px`,
+    "--custom-border-width": `${borderW}px`,
+    "--font-display": fontFam,
+  };
+}
+
+function syncCustomCssTag(cssText: string | undefined) {
+  if (typeof document === "undefined") return;
+  const id = "spellbook-custom-theme-css";
+  let tag = document.getElementById(id) as HTMLStyleElement | null;
+  const trimmed = cssText?.trim() ?? "";
+  if (!trimmed) {
+    tag?.remove();
+    return;
+  }
+  if (!tag) {
+    tag = document.createElement("style");
+    tag.id = id;
+    document.head.appendChild(tag);
+  }
+  tag.textContent = trimmed;
+}
+
+export function findCustomTheme(
+  themeId: ThemeId,
+  customThemes?: CustomTheme[],
+): CustomTheme | undefined {
+  return customThemes?.find((t) => t.id === themeId);
+}
+
+export function applyThemeToDocument(
+  themeId: ThemeId,
+  customAccentHex?: string,
+  windowsAccentHex?: string,
+  surfaceAppearance?: SurfaceAppearance,
+  customThemes?: CustomTheme[],
+) {
+  const root = document.documentElement;
+  const ct = findCustomTheme(themeId, customThemes);
+
+  if (ct) {
+    root.setAttribute("data-theme", "custom");
+    root.setAttribute("data-custom-id", ct.id);
+    root.setAttribute("data-card-style", ct.card_style);
+    root.style.colorScheme = ct.mode === "light" ? "light" : "dark";
+    const vars = buildCustomThemeVars(ct);
+    for (const [k, v] of Object.entries(vars)) {
+      root.style.setProperty(k, v);
+    }
+    syncCustomCssTag(ct.custom_css);
+    return;
+  }
+
+  root.removeAttribute("data-custom-id");
+  root.removeAttribute("data-card-style");
+  root.style.removeProperty("--custom-card-blur");
+  root.style.removeProperty("--custom-border-width");
+  syncCustomCssTag(undefined);
+
+  const def = THEMES.find((t) => t.id === themeId) ?? THEMES[0];
+  let resolvedLight = def.id === "light" || def.id === "liquid-glass-light";
+  if (def.id === "system") {
+    resolvedLight = resolveSystemPrefersLight();
+  } else if (def.id === "material" && surfaceAppearance) {
+    resolvedLight =
+      surfaceAppearance === "light" ||
+      (surfaceAppearance === "system" && resolveSystemPrefersLight());
+  }
+
+  root.setAttribute("data-theme", def.id);
+  root.style.colorScheme = resolvedLight ? "light" : "dark";
+
+  const baseVars: Record<string, string> =
+    def.id === "system" && resolvedLight
+      ? { ...(THEMES.find((t) => t.id === "light") ?? def).vars }
+      : { ...def.vars };
+
+  if (def.id === "material" && resolvedLight) {
+    baseVars["--bg-app"] = "#F4F5FA";
+    baseVars["--bg-bar"] = "rgba(255, 255, 255, 0.94)";
+    baseVars["--bg-card"] = "rgba(255, 255, 255, 0.96)";
+    baseVars["--bg-card-hover"] = "#FFFFFF";
+    baseVars["--bg-sunken"] = "#E9EDF6";
+    baseVars["--border-subtle"] = "rgba(18, 22, 34, 0.11)";
+    baseVars["--border-strong"] = "rgba(18, 22, 34, 0.24)";
+    baseVars["--text-primary"] = "#121521";
+    baseVars["--text-secondary"] = "#454D62";
+    baseVars["--text-muted"] = "#667085";
+  }
+
+  if (def.id === "material" && customAccentHex && /^#[0-9a-fA-F]{6}$/.test(customAccentHex)) {
+    baseVars["--accent"] = customAccentHex;
+    baseVars["--border-strong"] = `${customAccentHex}77`;
+    baseVars["--accent-glow"] = `0 0 22px ${customAccentHex}38`;
+    baseVars["--bg-app"] = resolvedLight
+      ? `radial-gradient(circle at 22% 14%, ${customAccentHex}20 0%, #F5F6FB 55%, #ECEFF7 100%)`
+      : `radial-gradient(circle at 22% 14%, ${customAccentHex}1E 0%, #111218 55%, #0D0E13 100%)`;
+  }
+
+  if (def.id === "system" && windowsAccentHex && /^#[0-9a-fA-F]{6}$/.test(windowsAccentHex)) {
+    baseVars["--accent"] = windowsAccentHex;
+    baseVars["--border-strong"] = `${windowsAccentHex}66`;
+    baseVars["--accent-glow"] = `0 0 20px ${windowsAccentHex}33`;
+  }
+
+  for (const [k, v] of Object.entries(baseVars)) {
+    root.style.setProperty(k, v);
+  }
+}
+
+export function createEmptyCustomTheme(index = 1): CustomTheme {
+  return {
+    id: `custom-${Date.now()}`,
+    name: index <= 1 ? "My Theme" : `My Theme ${index}`,
+    subtitle: "Custom minimal palette",
+    mode: "dark",
+    accent: "#6EA8FF",
+    secondary: "#5EEAD4",
+    bg_base: "#0B0E14",
+    bg_end: "",
+    bg_gradient_style: "radial",
+    bg_gradient_angle: 135,
+    bg_surface: "#141924",
+    text_primary_override: "",
+    text_muted_override: "",
+    border_color_override: "",
+    card_style: "minimal",
+    card_opacity: 88,
+    card_blur: 14,
+    card_radius: 14,
+    control_radius: 10,
+    border_width: 10,
+    border_opacity: 22,
+    glow_intensity: 34,
+    bg_pattern: "none",
+    pattern_opacity: 10,
+    particles: "none",
+    particle_density: 24,
+    particle_speed: 100,
+    battery_style: "standard",
+    font_style: "sans",
+    custom_font_family: "",
+    wallpaper_file: null,
+    wallpaper_opacity: 22,
+    wallpaper_blur: 2,
+    emblem_file: null,
+    emblem_shape: "ring",
+    emblem_anim: "pulse",
+    centerpiece_mode: "mage-ring",
+    mage_variant: "classic",
+    mage_hair_style: "",
+    mage_hair_hex: "",
+    mage_headgear: "",
+    mage_back_fx: "",
+    mage_weapon: "",
+    mage_face_mark: "",
+    mage_eye_left_hex: "",
+    mage_eye_right_hex: "",
+    mage_cloak_hex: "",
+    mage_trim_hex: "",
+    label_silent: "",
+    label_balanced: "",
+    label_turbo: "",
+    label_ram: "",
+    label_storage: "",
+    label_battery: "",
+    label_cooling: "",
+    custom_css: "",
+    tagline: "",
+  };
+}

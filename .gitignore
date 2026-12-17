@@ -1,0 +1,24 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+*.pdb
+
+# Frontend dependencies & built bundle
+/ui/node_modules/
+/ui/dist/
+/ui/.vite/
+/src-tauri/gen/schemas/
+
+# Local backups, temporary installer scripts & logs
+/backups/
+install-hud-fix.ps1
+install-hud-fix-result.txt
+remove-old-arsenal.ps1
+*.log
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

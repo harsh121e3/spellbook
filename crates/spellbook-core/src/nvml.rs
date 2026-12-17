@@ -1,0 +1,256 @@
+//! Dynamic runtime loader for NVIDIA `nvml.dll` to read live dGPU temperature, utilization,
+//! real milliwatt power draw, core/memory clocks, and optional boost clock caps without
+//! requiring the CUDA/NVAPI SDK at compile time.
+
+use std::ffi::c_void;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use windows::core::{s, w};
+use windows::Win32::Foundation::HMODULE;
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct NvmlUtilization {
+    gpu: u32,
+    memory: u32,
+}
+
+type FnInit = unsafe extern "C" fn() -> i32;
+type FnShutdown = unsafe extern "C" fn() -> i32;
+type FnDeviceGetHandle = unsafe extern "C" fn(u32, *mut *mut c_void) -> i32;
+type FnDeviceGetTemp = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
+type FnDeviceGetUtil = unsafe extern "C" fn(*mut c_void, *mut NvmlUtilization) -> i32;
+type FnDeviceGetPowerUsage = unsafe extern "C" fn(*mut c_void, *mut u32) -> i32;
+type FnDeviceGetClockInfo = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
+type FnSetGpuLockedClocks = unsafe extern "C" fn(*mut c_void, u32, u32) -> i32;
+type FnResetGpuLockedClocks = unsafe extern "C" fn(*mut c_void) -> i32;
+
+const NVML_CLOCK_GRAPHICS: u32 = 0;
+const NVML_CLOCK_MEM: u32 = 2;
+const NVML_ERROR_NO_PERMISSION: i32 = 4;
+
+struct NvmlFns {
+    _module: HMODULE,
+    _shutdown: Option<FnShutdown>,
+    get_handle: FnDeviceGetHandle,
+    get_temp: FnDeviceGetTemp,
+    get_util: FnDeviceGetUtil,
+    get_power_mw: Option<FnDeviceGetPowerUsage>,
+    get_clock: Option<FnDeviceGetClockInfo>,
+    set_locked_clocks: Option<FnSetGpuLockedClocks>,
+    reset_locked_clocks: Option<FnResetGpuLockedClocks>,
+}
+
+unsafe impl Send for NvmlFns {}
+
+struct NvmlState {
+    fns: Option<NvmlFns>,
+    last_attempt: Option<Instant>,
+    handle_missing_until: Option<Instant>,
+}
+
+static NVML: Mutex<NvmlState> = Mutex::new(NvmlState {
+    fns: None,
+    last_attempt: None,
+    handle_missing_until: None,
+});
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NvmlSample {
+    pub temp_c: Option<f32>,
+    pub utilization_pct: Option<f32>,
+    pub power_watts: Option<f32>,
+    pub core_clock_mhz: Option<u32>,
+    pub mem_clock_mhz: Option<u32>,
+}
+
+fn try_load() -> Option<NvmlFns> {
+    unsafe {
+        let module = LoadLibraryW(w!("nvml.dll"))
+            .or_else(|_| LoadLibraryW(w!(r"C:\Windows\System32\nvml.dll")))
+            .ok()?;
+
+        let init_ptr = GetProcAddress(module, s!("nvmlInit_v2"))
+            .or_else(|| GetProcAddress(module, s!("nvmlInit")))?;
+        let shutdown_ptr = GetProcAddress(module, s!("nvmlShutdown"));
+        let handle_ptr = GetProcAddress(module, s!("nvmlDeviceGetHandleByIndex_v2"))
+            .or_else(|| GetProcAddress(module, s!("nvmlDeviceGetHandleByIndex")))?;
+        let temp_ptr = GetProcAddress(module, s!("nvmlDeviceGetTemperature"))?;
+        let util_ptr = GetProcAddress(module, s!("nvmlDeviceGetUtilizationRates"))?;
+        let power_ptr = GetProcAddress(module, s!("nvmlDeviceGetPowerUsage"));
+        let clock_ptr = GetProcAddress(module, s!("nvmlDeviceGetClockInfo"));
+        let lock_clk_ptr = GetProcAddress(module, s!("nvmlDeviceSetGpuLockedClocks"));
+        let reset_clk_ptr = GetProcAddress(module, s!("nvmlDeviceResetGpuLockedClocks"));
+
+        let init: FnInit = std::mem::transmute(init_ptr);
+        if init() != 0 {
+            return None;
+        }
+
+        Some(NvmlFns {
+            _module: module,
+            _shutdown: shutdown_ptr.map(|p| std::mem::transmute(p)),
+            get_handle: std::mem::transmute(handle_ptr),
+            get_temp: std::mem::transmute(temp_ptr),
+            get_util: std::mem::transmute(util_ptr),
+            get_power_mw: power_ptr.map(|p| std::mem::transmute(p)),
+            get_clock: clock_ptr.map(|p| std::mem::transmute(p)),
+            set_locked_clocks: lock_clk_ptr.map(|p| std::mem::transmute(p)),
+            reset_locked_clocks: reset_clk_ptr.map(|p| std::mem::transmute(p)),
+        })
+    }
+}
+
+fn ensure_loaded<'a>(state: &'a mut NvmlState, force: bool) -> Option<&'a NvmlFns> {
+    let now = Instant::now();
+    if !force {
+        if let Some(until) = state.handle_missing_until {
+            if now < until {
+                return None;
+            }
+        }
+    }
+    if state.fns.is_none() {
+        if !force {
+            if let Some(prev) = state.last_attempt {
+                if now.duration_since(prev) < Duration::from_secs(20) {
+                    return None;
+                }
+            }
+        }
+        state.last_attempt = Some(now);
+        state.fns = try_load();
+    }
+    state.fns.as_ref()
+}
+
+/// Safely pauses NVML polling before/during a GPU Eco transition.
+///
+/// IMPORTANT: We intentionally do NOT call `nvmlShutdown()` during a live session because
+/// NVIDIA Optimus's `nvml.dll` frequently triggers `0xC0000005` null-pointer access violations
+/// when shut down / re-initialized across live PCIe D3cold power cuts (e.g. unplugging AC).
+pub fn shutdown_for_eco() {
+    if let Ok(mut state) = NVML.lock() {
+        state.handle_missing_until = Some(Instant::now() + Duration::from_secs(25));
+    }
+}
+
+/// Allows NVML polling to resume smoothly after the dGPU wakes from Eco on AC power.
+pub fn resume_from_eco() {
+    if let Ok(mut state) = NVML.lock() {
+        state.handle_missing_until = Some(Instant::now() + Duration::from_secs(2));
+    }
+}
+
+/// Applies or resets an NVIDIA GPU boost core clock cap (`max_mhz == 0` resets to stock unlimited).
+pub fn apply_gpu_clock_cap(max_mhz: u32) -> Result<String, String> {
+    let Ok(mut state) = NVML.lock() else {
+        return Err("NVML mutex unavailable".to_string());
+    };
+    let Some(fns) = ensure_loaded(&mut state, true) else {
+        return Err("NVIDIA NVML unavailable (dGPU may be in Eco mode)".to_string());
+    };
+    unsafe {
+        let mut dev: *mut c_void = std::ptr::null_mut();
+        if (fns.get_handle)(0, &mut dev) != 0 || dev.is_null() {
+            return Err("NVIDIA dGPU is currently asleep or unavailable".to_string());
+        }
+        if max_mhz == 0 {
+            let Some(reset) = fns.reset_locked_clocks else {
+                return Err("NVML driver does not expose clock reset".to_string());
+            };
+            let rc = reset(dev);
+            if rc == 0 {
+                Ok("GPU core clock restored to stock boost".to_string())
+            } else if rc == NVML_ERROR_NO_PERMISSION {
+                Err("Administrator permission required to change GPU clock caps".to_string())
+            } else {
+                Err(format!("NVML reset clocks returned error {rc}"))
+            }
+        } else {
+            let clamped = max_mhz.clamp(600, 2800);
+            let Some(set_clks) = fns.set_locked_clocks else {
+                return Err("NVML driver does not expose locked clock caps".to_string());
+            };
+            let rc = set_clks(dev, 210, clamped);
+            if rc == 0 {
+                Ok(format!("GPU core clock capped at {clamped} MHz"))
+            } else if rc == NVML_ERROR_NO_PERMISSION {
+                Err("Administrator permission required to cap GPU clocks".to_string())
+            } else {
+                Err(format!("NVML set clock cap returned error {rc}"))
+            }
+        }
+    }
+}
+
+/// Polls NVIDIA GPU 0 temperature, utilization, real milliwatt power draw, and core/mem clocks.
+/// Never reloads `nvml.dll` repeatedly on failure; backs off cleanly if dGPU is sleeping/absent.
+pub fn sample_nvidia_gpu() -> NvmlSample {
+    let Ok(mut state) = NVML.lock() else {
+        return NvmlSample::default();
+    };
+    let now = Instant::now();
+    let Some(fns) = ensure_loaded(&mut state, false) else {
+        return NvmlSample::default();
+    };
+
+    unsafe {
+        let mut dev: *mut c_void = std::ptr::null_mut();
+        if (fns.get_handle)(0, &mut dev) != 0 || dev.is_null() {
+            state.handle_missing_until = Some(now + Duration::from_secs(10));
+            return NvmlSample::default();
+        }
+
+        let mut temp: u32 = 0;
+        let temp_c = if (fns.get_temp)(dev, 0, &mut temp) == 0 && (1..=125).contains(&temp) {
+            Some(temp as f32)
+        } else {
+            None
+        };
+
+        let mut util = NvmlUtilization::default();
+        let utilization_pct = if (fns.get_util)(dev, &mut util) == 0 && util.gpu <= 100 {
+            Some(util.gpu as f32)
+        } else {
+            None
+        };
+
+        let power_watts = fns.get_power_mw.and_then(|f| {
+            let mut mw: u32 = 0;
+            if f(dev, &mut mw) == 0 && mw <= 400_000 {
+                Some((mw as f32 / 100.0).round() / 10.0)
+            } else {
+                None
+            }
+        });
+
+        let core_clock_mhz = fns.get_clock.and_then(|f| {
+            let mut mhz: u32 = 0;
+            if f(dev, NVML_CLOCK_GRAPHICS, &mut mhz) == 0 && mhz > 0 && mhz <= 4500 {
+                Some(mhz)
+            } else {
+                None
+            }
+        });
+
+        let mem_clock_mhz = fns.get_clock.and_then(|f| {
+            let mut mhz: u32 = 0;
+            if f(dev, NVML_CLOCK_MEM, &mut mhz) == 0 && mhz > 0 && mhz <= 15000 {
+                Some(mhz)
+            } else {
+                None
+            }
+        });
+
+        NvmlSample {
+            temp_c,
+            utilization_pct,
+            power_watts,
+            core_clock_mhz,
+            mem_clock_mhz,
+        }
+    }
+}

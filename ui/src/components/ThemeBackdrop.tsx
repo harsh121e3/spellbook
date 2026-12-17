@@ -1,0 +1,180 @@
+import type { CustomTheme, ThemeId } from "../types";
+
+interface ThemeBackdropProps {
+  theme: ThemeId;
+  customTheme?: CustomTheme;
+  wallpaperUrl?: string | null;
+}
+
+function patternStyleFor(customTheme?: CustomTheme): React.CSSProperties | null {
+  if (!customTheme || !customTheme.bg_pattern || customTheme.bg_pattern === "none") return null;
+  const op = Math.max(0.02, Math.min(0.4, (customTheme.pattern_opacity ?? 10) / 100));
+  const c = customTheme.accent || "#6EA8FF";
+  switch (customTheme.bg_pattern) {
+    case "grid":
+      return {
+        opacity: op,
+        backgroundImage: `linear-gradient(${c} 1px, transparent 1px), linear-gradient(90deg, ${c} 1px, transparent 1px)`,
+        backgroundSize: "28px 28px",
+      };
+    case "dots":
+      return {
+        opacity: op,
+        backgroundImage: `radial-gradient(${c} 1.25px, transparent 1.25px)`,
+        backgroundSize: "20px 20px",
+      };
+    case "scanlines":
+      return {
+        opacity: op,
+        backgroundImage: `repeating-linear-gradient(0deg, transparent, transparent 3px, ${c} 3px, ${c} 4px)`,
+      };
+    case "diagonal":
+      return {
+        opacity: op,
+        backgroundImage: `repeating-linear-gradient(135deg, transparent, transparent 14px, ${c} 14px, ${c} 15px)`,
+      };
+    case "hexgrid":
+      return {
+        opacity: op,
+        backgroundImage: `radial-gradient(circle at 0% 50%, transparent 9px, ${c} 10px, transparent 11px), radial-gradient(circle at 100% 50%, transparent 9px, ${c} 10px, transparent 11px)`,
+        backgroundSize: "28px 48px",
+      };
+    default:
+      return null;
+  }
+}
+
+export function ThemeBackdrop({ theme, customTheme, wallpaperUrl }: ThemeBackdropProps) {
+  const showCustomWallpaper = Boolean(customTheme && wallpaperUrl);
+  const opacity = customTheme ? Math.max(0, Math.min(0.65, customTheme.wallpaper_opacity / 100)) : 0;
+  const blurPx = customTheme ? Math.max(0, Math.min(24, customTheme.wallpaper_blur)) : 0;
+  const patStyle = patternStyleFor(customTheme);
+  const isLightMode =
+    theme === "light" || theme === "liquid-glass-light" || customTheme?.mode === "light";
+
+  return (
+    <div
+      className="theme-backdrop"
+      aria-hidden="true"
+      style={{
+        position: "fixed",
+        inset: 0,
+        width: "100vw",
+        height: "100vh",
+        pointerEvents: "none",
+        zIndex: 0,
+        overflow: "hidden",
+      }}
+    >
+      {/* Slow-Breathing Ambient Dual Aurora Blooms for Atmospheric Depth */}
+      <div
+        className="aurora-orb-1"
+        style={{
+          position: "absolute",
+          top: "-14%",
+          left: "12%",
+          width: "44vw",
+          height: "44vw",
+          borderRadius: "50%",
+          background: `radial-gradient(circle, color-mix(in srgb, var(--accent) ${isLightMode ? "12%" : "18%"}, transparent) 0%, transparent 68%)`,
+          filter: "blur(42px)",
+          pointerEvents: "none",
+        }}
+      />
+      <div
+        className="aurora-orb-2"
+        style={{
+          position: "absolute",
+          bottom: "-18%",
+          right: "8%",
+          width: "42vw",
+          height: "42vw",
+          borderRadius: "50%",
+          background: `radial-gradient(circle, color-mix(in srgb, var(--accent-2) ${isLightMode ? "10%" : "15%"}, transparent) 0%, transparent 68%)`,
+          filter: "blur(48px)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {showCustomWallpaper && wallpaperUrl && (
+        <div
+          style={{
+            position: "absolute",
+            inset: -16,
+            backgroundImage: `url(${wallpaperUrl})`,
+            backgroundSize: "cover",
+            backgroundPosition: "center",
+            opacity,
+            filter: blurPx > 0 ? `blur(${blurPx}px) saturate(1.08)` : "saturate(1.08)",
+            transition: "opacity 0.25s ease, filter 0.25s ease",
+            pointerEvents: "none",
+          }}
+        />
+      )}
+
+      {showCustomWallpaper && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              customTheme?.mode === "light"
+                ? "radial-gradient(circle at 50% 35%, rgba(255,255,255,0.22) 0%, rgba(244,246,252,0.72) 100%)"
+                : "radial-gradient(circle at 50% 35%, rgba(0,0,0,0.18) 0%, rgba(6,8,14,0.78) 100%)",
+            pointerEvents: "none",
+          }}
+        />
+      )}
+
+      {patStyle && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            ...patStyle,
+          }}
+        />
+      )}
+
+      {/* Refined Architectural Constellation & Astrolabe Corner Filigree */}
+      <svg viewBox="0 0 1200 760" preserveAspectRatio="xMidYMid slice" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
+        {(theme === "arcane" || customTheme) && (
+          <g fill="none" stroke="var(--accent)" strokeOpacity={isLightMode ? "0.1" : "0.14"}>
+            <circle cx="1080" cy="120" r="240" strokeDasharray="8 12" />
+            <circle cx="1080" cy="120" r="170" stroke="var(--accent-2)" strokeOpacity="0.12" />
+            <circle cx="120" cy="650" r="220" strokeDasharray="4 10" />
+            {/* Subtle corner star constellations */}
+            <path d="M54,112 L118,86 L162,138 L216,108" stroke="var(--accent-2)" strokeOpacity="0.18" strokeWidth="0.9" />
+            <circle cx="54" cy="112" r="2" fill="var(--accent)" fillOpacity="0.45" />
+            <circle cx="118" cy="86" r="2.4" fill="var(--accent-2)" fillOpacity="0.5" />
+            <circle cx="162" cy="138" r="1.8" fill="var(--accent)" fillOpacity="0.4" />
+            <circle cx="216" cy="108" r="2" fill="var(--accent-2)" fillOpacity="0.45" />
+            <path d="M980,630 L1042,598 L1098,644 L1146,612" stroke="var(--accent)" strokeOpacity="0.16" strokeWidth="0.9" />
+            <circle cx="980" cy="630" r="1.8" fill="var(--accent)" fillOpacity="0.4" />
+            <circle cx="1042" cy="598" r="2.2" fill="var(--accent-2)" fillOpacity="0.45" />
+            <circle cx="1098" cy="644" r="1.8" fill="var(--accent)" fillOpacity="0.4" />
+            <circle cx="1146" cy="612" r="2" fill="var(--accent-2)" fillOpacity="0.45" />
+          </g>
+        )}
+
+        {(theme === "liquid-glass" || theme === "liquid-glass-light") && (
+          <g>
+            <defs>
+              <radialGradient id="minGlassOrb1" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor={theme === "liquid-glass-light" ? "#7EC0FF" : "#8FD8FF"} stopOpacity={theme === "liquid-glass-light" ? "0.42" : "0.48"} />
+                <stop offset="100%" stopColor="#4A9BFF" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id="minGlassOrb2" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor={theme === "liquid-glass-light" ? "#C2AEFF" : "#D6B8FF"} stopOpacity={theme === "liquid-glass-light" ? "0.36" : "0.44"} />
+                <stop offset="100%" stopColor="#8A6CFF" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <circle cx="210" cy="150" r="290" fill="url(#minGlassOrb1)" />
+            <circle cx="1010" cy="600" r="320" fill="url(#minGlassOrb2)" />
+          </g>
+        )}
+      </svg>
+    </div>
+  );
+}
