@@ -44,6 +44,21 @@ Built through iterative vibe-coding sessions with an AI coding agent (**Antigrav
 - **Minimal Built-In Styles + Custom Theme Studio:** 4 clean built-in styles (Classic System/Dark/Light, Material, Liquid Glass Dark/Light, Arcane) plus a Simple & Power (Pro) Custom Theme Studio with `.spelltheme.json` import/export, optional trimmed startup clips, and a 100% pure-code modular animated SVG Mage.
 - **Official ASUS BIOS & Driver Checker:** Queries official ASUS support feeds for your detected laptop model and compares against installed local drivers.
 
+## Make It Yours — Deep Customization & Theme Sharing
+
+Spellbook ships intentionally lean with **4 clean built-in styles** (`Classic`, `Material`, `Liquid Glass`, `Arcane`), and puts full creative control in your hands via **Settings → Custom Themes**:
+
+- **Simple & Power (Pro) Theme Studio:** Customize accent/surface palettes, wallpaper overlays (auto-palette extraction from any image), animated PNG/SVG/GIF emblems, background particles, card shapes/blur/borders, custom labels, raw CSS overrides, and optional trimmed local/YouTube startup clips (`From → To` timestamp selector).
+- **100% Pure-Code Modular SVG Mage:** Morph the animated cursor-tracking centerpiece purely through theme tokens — pick Hair Style & Color, Headgear (Witch Hat, Headband, Horns, Crown, Cyber Visor, Hood), Back Aura/Wings, Weapon/Relic (Staff, Greatsword, Katana, Orb), Face Marks, Dual Eye Colors, Cloak & Trim — zero AI images and zero code changes required.
+- **Export & Share Your Theme Presets (`.spelltheme.json`):** Hit **Export** on any custom theme to bundle your entire setup (palette, wallpaper, emblem, modular Mage config & CSS) into a single shareable `.spelltheme.json` file that anyone can load in 1 click via **Settings → Import Theme**.
+  - **Built a cool theme preset?** Drop screenshots and your `.spelltheme.json` in **[GitHub Discussions](https://github.com/harsh121e3/spellbook/discussions)** so other ASUS TUF users can try it!
+
+## Feedback & Contributions
+
+Because Spellbook was **vibe-coded** and is still at `v1.0.0`, your feedback makes a huge difference!
+- **Hit a bug or BIOS quirk on your TUF/ROG model?** Open an **[Issue](https://github.com/harsh121e3/spellbook/issues)** with your laptop model (e.g., `TUF F15 FX507`, `TUF A16 Advantage FA617`) and what happened.
+- **Have UI ideas, feature requests, or theme presets to show off?** Start a thread in **[Discussions](https://github.com/harsh121e3/spellbook/discussions)** or send a Pull Request!
+
 ## Requirements
 
 1. **Windows 10 or Windows 11 (64-bit)** with Microsoft Edge WebView2 Runtime (pre-installed on Windows 11).
