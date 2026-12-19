@@ -107,6 +107,14 @@ static INTEL: Mutex<GlobalIntel> = Mutex::new(GlobalIntel {
     last_watts: None,
 });
 
+/// Clears the PawnIO retry backoff after a fresh in-app PawnIO driver installation.
+pub fn reset_backoff() {
+    if let Ok(mut guard) = INTEL.lock() {
+        guard.last_attempt = None;
+        guard.last_watts = None;
+    }
+}
+
 /// Samples live Intel CPU package wattage from RAPL MSRs via PawnIO (throttled to <= 1 Hz).
 pub fn sample_intel_package_watts() -> Option<f32> {
     let mut guard = INTEL.lock().ok()?;

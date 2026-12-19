@@ -80,6 +80,7 @@ import type {
   InstalledGame,
   PerformanceMode,
   PowerProfileConfig,
+  PrerequisitesStatus,
   ScreenCorner,
   SpellbookConfig,
   TelemetrySnapshot,
@@ -279,8 +280,64 @@ export function App() {
   const [rebootModal, setRebootModal] = useState<{ message: string } | null>(null);
   const [muxRebootPending, setMuxRebootPending] = useState(false);
   const [fanStatusMsg, setFanStatusMsg] = useState<string | null>(null);
+  const [prereqStatus, setPrereqStatus] = useState<PrerequisitesStatus | null>(null);
+  const [prereqBusy, setPrereqBusy] = useState<string | null>(null);
+  const [prereqMsg, setPrereqMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const configRef = useRef<SpellbookConfig | null>(null);
   configRef.current = config;
+
+  const refreshPrereqs = useCallback(async () => {
+    try {
+      const [status, freshCaps] = await api.getPrerequisitesStatus();
+      setPrereqStatus(status);
+      setCaps(freshCaps);
+      setIntroInfo((prev) =>
+        prev ? { ...prev, has_ytdlp: status.has_ytdlp, has_ffmpeg: status.has_ffmpeg } : prev,
+      );
+    } catch {
+      // ignore probe errors
+    }
+  }, []);
+
+  const handleInstallPrereq = useCallback(
+    async (component: "asus-driver" | "pawnio" | "ytdlp" | "ffmpeg" | "media-tools") => {
+      if (prereqBusy) return;
+      setPrereqBusy(component);
+      const label =
+        component === "pawnio"
+          ? "PawnIO driver"
+          : component === "media-tools"
+            ? "yt-dlp & FFmpeg"
+            : component === "ytdlp"
+              ? "yt-dlp"
+              : component === "ffmpeg"
+                ? "FFmpeg"
+                : "ASUS Support page";
+      setPrereqMsg({ ok: true, text: `Installing ${label} via official WinGet package… (may take 15–45s)` });
+      try {
+        const res = await api.installPrerequisite(component);
+        setPrereqStatus(res.status);
+        setCaps(res.capabilities);
+        setIntroInfo((prev) =>
+          prev
+            ? { ...prev, has_ytdlp: res.status.has_ytdlp, has_ffmpeg: res.status.has_ffmpeg }
+            : prev,
+        );
+        setPrereqMsg({ ok: res.ok, text: res.message });
+      } catch (err) {
+        setPrereqMsg({ ok: false, text: String(err) });
+      } finally {
+        setPrereqBusy(null);
+      }
+    },
+    [prereqBusy],
+  );
+
+  useEffect(() => {
+    if (page === "settings" && settingsTab === "system") {
+      void refreshPrereqs();
+    }
+  }, [page, settingsTab, refreshPrereqs]);
 
   const runUpdatesCheck = useCallback(async () => {
     setUpdatesBusy(true);
@@ -902,9 +959,21 @@ export function App() {
                 to unlock fan curves, power limits, battery cap, GPU Eco/MUX, and TUF keyboard control.
               </span>
             </div>
-            <span className="status-pill" style={{ color: "#FBBF24" }}>
-              Software Preview Mode
-            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <button
+                type="button"
+                className="seg-btn active"
+                style={{ padding: "5px 10px", fontSize: 11.5 }}
+                disabled={prereqBusy !== null}
+                onClick={() => void handleInstallPrereq("asus-driver")}
+              >
+                <Download size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                Get ASUS Driver
+              </button>
+              <span className="status-pill" style={{ color: "#FBBF24" }}>
+                Software Preview Mode
+              </span>
+            </div>
           </div>
         )}
         {/* ==================== HOME (GRIMOIRE HUD) ==================== */}
@@ -2712,7 +2781,19 @@ export function App() {
                           : `Requires PawnIO driver + Admin (status: ${caps.pawn_status.replace("_", " ")})`}
                       </div>
                     </div>
-                    <div className="slider-wrap">
+                    <div className="slider-wrap" style={{ gap: 8 }}>
+                      {caps.pawn_status !== "available" && (
+                        <button
+                          type="button"
+                          className="seg-btn active"
+                          style={{ padding: "4px 10px", fontSize: 11, whiteSpace: "nowrap" }}
+                          disabled={prereqBusy !== null}
+                          onClick={() => void handleInstallPrereq("pawnio")}
+                        >
+                          <Download size={11} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                          {prereqBusy === "pawnio" ? "Installing…" : "Install PawnIO"}
+                        </button>
+                      )}
                       <input
                         type="range"
                         min={-30}
@@ -5724,7 +5805,13 @@ export function App() {
                               <button
                                 type="button"
                                 className="seg-btn active"
-                                disabled={introBusy || !introYtUrl.trim() || rawRangeSec <= 0}
+                                disabled={
+                                  introBusy ||
+                                  prereqBusy !== null ||
+                                  !introYtUrl.trim() ||
+                                  rawRangeSec <= 0 ||
+                                  (introInfo != null && (!introInfo.has_ytdlp || !introInfo.has_ffmpeg))
+                                }
                                 style={{ padding: "6px 12px", fontSize: 11.5 }}
                                 onClick={async () => {
                                   setIntroBusy(true);
@@ -5748,6 +5835,48 @@ export function App() {
                                 {introBusy ? "Encoding…" : "Download & Trim"}
                               </button>
                             </div>
+                            {introInfo && (!introInfo.has_ytdlp || !introInfo.has_ffmpeg) && (
+                              <div
+                                style={{
+                                  marginTop: 9,
+                                  padding: "8px 10px",
+                                  borderRadius: 9,
+                                  background: "color-mix(in srgb, var(--accent) 10%, var(--bg-card))",
+                                  border: "1px solid var(--border-subtle)",
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  gap: 10,
+                                  flexWrap: "wrap",
+                                  fontSize: 11.5,
+                                }}
+                              >
+                                <span style={{ color: "var(--text-secondary)" }}>
+                                  Optional YouTube trimmer needs{" "}
+                                  <strong>
+                                    {!introInfo.has_ytdlp && !introInfo.has_ffmpeg
+                                      ? "yt-dlp & FFmpeg"
+                                      : !introInfo.has_ytdlp
+                                        ? "yt-dlp"
+                                        : "FFmpeg"}
+                                  </strong>
+                                  .
+                                </span>
+                                <button
+                                  type="button"
+                                  className="seg-btn active"
+                                  disabled={prereqBusy !== null || introBusy}
+                                  style={{ padding: "4px 10px", fontSize: 11 }}
+                                  onClick={async () => {
+                                    await handleInstallPrereq("media-tools");
+                                    setIntroInfo(await api.getStartupVideoInfo(introTargetTheme));
+                                  }}
+                                >
+                                  <Download size={11} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                                  {prereqBusy === "media-tools" ? "Installing via WinGet…" : "Install yt-dlp & FFmpeg (1-Click)"}
+                                </button>
+                              </div>
+                            )}
                           </div>
 
                           {introClipMsg && (
@@ -6127,84 +6256,205 @@ export function App() {
               </div>
             )}
 
-            {/* SUB-TAB 4: HARDWARE DIAGNOSTICS & ABOUT */}
+            {/* SUB-TAB 4: HARDWARE DIAGNOSTICS, PREREQUISITES & ABOUT */}
             {settingsTab === "system" && (
-              <div className="grid-2" style={{ marginBottom: 0 }}>
-                <div className="card">
-                  <div className="card-title">
-                    <Cpu size={15} /> Hardware & Firmware Diagnostics
-                  </div>
-                  <div className="setting-row">
-                    <div>
-                      <div className="setting-label">Laptop Model & BIOS</div>
-                      <div className="setting-desc">{caps.cpu_brand}</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                <div className="grid-2" style={{ marginBottom: 0 }}>
+                  <div className="card">
+                    <div className="card-title">
+                      <Cpu size={15} /> Hardware & Firmware Diagnostics
                     </div>
-                    <span className="status-pill accent">{caps.device_model} · {caps.bios_version}</span>
-                  </div>
-                  <div className="setting-row">
-                    <div>
-                      <div className="setting-label">ASUS ATKACPI Control Bus</div>
-                      <div className="setting-desc">
-                        {caps.supports_gpu_mux ? "Hardware MUX + " : ""}
-                        {caps.supports_gpu_eco ? "GPU Eco Supported" : "Standard Hybrid Graphics"}
-                        {caps.dgpu_name ? ` · ${shortGpuLabel(caps.dgpu_name, "dGPU")}` : ""}
+                    <div className="setting-row">
+                      <div>
+                        <div className="setting-label">Laptop Model & BIOS</div>
+                        <div className="setting-desc">{caps.cpu_brand}</div>
                       </div>
+                      <span className="status-pill accent">{caps.device_model} · {caps.bios_version}</span>
                     </div>
-                    <span className="status-pill" style={{ color: caps.acpi_connected ? "#2EE59D" : "#F59E0B" }}>
-                      {caps.acpi_connected ? "Online" : "Software Fallback"}
-                    </span>
-                  </div>
-                  <div className="setting-row">
-                    <div>
-                      <div className="setting-label">Display Panel & Battery Health</div>
-                      <div className="setting-desc">
-                        {caps.display.width}×{caps.display.height} @ {caps.display.current_hz} Hz · Available: {caps.display.available_hz.join(" / ")} Hz
+                    <div className="setting-row">
+                      <div>
+                        <div className="setting-label">ASUS ATKACPI Control Bus</div>
+                        <div className="setting-desc">
+                          {caps.supports_gpu_mux ? "Hardware MUX + " : ""}
+                          {caps.supports_gpu_eco ? "GPU Eco Supported" : "Standard Hybrid Graphics"}
+                          {caps.dgpu_name ? ` · ${shortGpuLabel(caps.dgpu_name, "dGPU")}` : ""}
+                        </div>
                       </div>
+                      <span className="status-pill" style={{ color: caps.acpi_connected ? "#2EE59D" : "#F59E0B" }}>
+                        {caps.acpi_connected ? "Online" : "Software Fallback"}
+                      </span>
                     </div>
-                    <span className="status-pill">
-                      Health {caps.battery_health.health_percent !== null ? `${caps.battery_health.health_percent.toFixed(1)}%` : "—"} · Cap {config.charge_limit_percent}%
-                    </span>
-                  </div>
-                  <div className="setting-row">
-                    <div>
-                      <div className="setting-label">
-                        {caps.is_amd_cpu ? "Ryzen SMU / PawnIO Driver" : "Intel RAPL MSR / PawnIO Driver"}
+                    <div className="setting-row">
+                      <div>
+                        <div className="setting-label">Display Panel & Battery Health</div>
+                        <div className="setting-desc">
+                          {caps.display.width}×{caps.display.height} @ {caps.display.current_hz} Hz · Available: {caps.display.available_hz.join(" / ")} Hz
+                        </div>
                       </div>
-                      <div className="setting-desc">
-                        {caps.is_amd_cpu
-                          ? "Enables live APU package wattage & Curve Optimizer undervolt"
-                          : "Enables live hardware Intel CPU package wattage telemetry"}
-                      </div>
+                      <span className="status-pill">
+                        Health {caps.battery_health.health_percent !== null ? `${caps.battery_health.health_percent.toFixed(1)}%` : "—"} · Cap {config.charge_limit_percent}%
+                      </span>
                     </div>
-                    <span className="status-pill accent">{caps.pawn_status.replace("_", " ")}</span>
+                    <div className="setting-row">
+                      <div>
+                        <div className="setting-label">
+                          {caps.is_amd_cpu ? "Ryzen SMU / PawnIO Driver" : "Intel RAPL MSR / PawnIO Driver"}
+                        </div>
+                        <div className="setting-desc">
+                          {caps.is_amd_cpu
+                            ? "Enables live APU package wattage & Curve Optimizer undervolt"
+                            : "Enables live hardware Intel CPU package wattage telemetry"}
+                        </div>
+                      </div>
+                      <span className="status-pill accent">{caps.pawn_status.replace("_", " ")}</span>
+                    </div>
+                  </div>
+
+                  <div className="card">
+                    <div className="card-title">
+                      <ShieldCheck size={15} /> Spellbook Desktop Runtime
+                    </div>
+                    <div className="setting-row">
+                      <div>
+                        <div className="setting-label">Execution Privileges</div>
+                        <div className="setting-desc">Required for direct ATKACPI, GPU Eco & ASUS service control</div>
+                      </div>
+                      <span className="status-pill accent">{caps.is_admin ? "Administrator Elevated" : "Standard User"}</span>
+                    </div>
+                    <div className="setting-row">
+                      <div>
+                        <div className="setting-label">Backend Engine</div>
+                        <div className="setting-desc">Pure Rust native Win32 + Tauri WebView2</div>
+                      </div>
+                      <span className="status-pill">Spellbook v1.0.1</span>
+                    </div>
+                    <div className="setting-row">
+                      <div>
+                        <div className="setting-label">Tray & Background Listeners</div>
+                        <div className="setting-desc">Fn-key hook, HID macro listener, ETW FPS & Game Auto-Boost</div>
+                      </div>
+                      <span className="status-pill">{config.minimize_to_tray ? "Tray Resident" : "Direct Close"}</span>
+                    </div>
                   </div>
                 </div>
 
+                {/* IN-APP PREREQUISITES & OPTIONAL FEATURES INSTALLER */}
                 <div className="card">
-                  <div className="card-title">
-                    <ShieldCheck size={15} /> Spellbook Desktop Runtime
+                  <div className="card-title" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                      <Download size={15} style={{ color: "var(--accent)" }} /> Prerequisites & Optional Add-Ons (1-Click Setup)
+                    </span>
+                    <button
+                      type="button"
+                      className="seg-btn"
+                      style={{ padding: "4px 10px", fontSize: 11 }}
+                      disabled={prereqBusy !== null}
+                      onClick={() => void refreshPrereqs()}
+                    >
+                      <RefreshCw size={11} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                      Re-check
+                    </button>
                   </div>
+
                   <div className="setting-row">
                     <div>
-                      <div className="setting-label">Execution Privileges</div>
-                      <div className="setting-desc">Required for direct ATKACPI, GPU Eco & ASUS service control</div>
+                      <div className="setting-label">ASUS System Control Interface v3 (Required for Hardware Control)</div>
+                      <div className="setting-desc">
+                        Provides \\.\ATKACPI for fan curves, thermal profiles, GPU Eco/MUX, battery caps & TUF RGB.
+                      </div>
                     </div>
-                    <span className="status-pill accent">{caps.is_admin ? "Administrator Elevated" : "Standard User"}</span>
+                    {caps.acpi_connected ? (
+                      <span className="status-pill" style={{ color: "#2EE59D" }}>
+                        <CheckCircle2 size={12} /> Installed
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="seg-btn active"
+                        style={{ padding: "5px 11px", fontSize: 11.5 }}
+                        disabled={prereqBusy !== null}
+                        onClick={() => void handleInstallPrereq("asus-driver")}
+                      >
+                        <Download size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                        Get Official Driver
+                      </button>
+                    )}
                   </div>
+
                   <div className="setting-row">
                     <div>
-                      <div className="setting-label">Backend Engine</div>
-                      <div className="setting-desc">Pure Rust native Win32 + Tauri WebView2</div>
+                      <div className="setting-label">
+                        PawnIO Driver (Optional · {caps.is_amd_cpu ? "Live CPU Watts + Ryzen Undervolt" : "Live Intel CPU Watts"})
+                      </div>
+                      <div className="setting-desc">
+                        Official signed WinGet package (namazso.PawnIO) for real hardware CPU package wattage & AMD Curve Optimizer.
+                      </div>
                     </div>
-                    <span className="status-pill">Spellbook v1.0.0</span>
+                    {caps.pawn_status === "available" ? (
+                      <span className="status-pill" style={{ color: "#2EE59D" }}>
+                        <CheckCircle2 size={12} /> Ready
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="seg-btn active"
+                        style={{ padding: "5px 11px", fontSize: 11.5 }}
+                        disabled={prereqBusy !== null}
+                        onClick={() => void handleInstallPrereq("pawnio")}
+                      >
+                        <Download size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                        {prereqBusy === "pawnio" ? "Installing PawnIO…" : "Install PawnIO"}
+                      </button>
+                    )}
                   </div>
+
                   <div className="setting-row">
                     <div>
-                      <div className="setting-label">Tray & Background Listeners</div>
-                      <div className="setting-desc">Fn-key hook, HID macro listener, ETW FPS & Game Auto-Boost</div>
+                      <div className="setting-label">YouTube & Video Clip Trimmer (Optional · yt-dlp + FFmpeg)</div>
+                      <div className="setting-desc">
+                        Installs yt-dlp.yt-dlp & Gyan.FFmpeg via WinGet so optional From → To custom theme intro clips work right inside Spellbook.
+                      </div>
                     </div>
-                    <span className="status-pill">{config.minimize_to_tray ? "Tray Resident" : "Direct Close"}</span>
+                    {prereqStatus?.has_ytdlp && prereqStatus?.has_ffmpeg ? (
+                      <span className="status-pill" style={{ color: "#2EE59D" }}>
+                        <CheckCircle2 size={12} /> yt-dlp & FFmpeg Ready
+                      </span>
+                    ) : (
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        {prereqStatus && (
+                          <span className="status-pill" style={{ fontSize: 10.5 }}>
+                            yt-dlp: {prereqStatus.has_ytdlp ? "✓" : "Missing"} · FFmpeg: {prereqStatus.has_ffmpeg ? "✓" : "Missing"}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          className="seg-btn active"
+                          style={{ padding: "5px 11px", fontSize: 11.5 }}
+                          disabled={prereqBusy !== null}
+                          onClick={() => void handleInstallPrereq("media-tools")}
+                        >
+                          <Download size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                          {prereqBusy === "media-tools" ? "Installing…" : "Install Both (1-Click)"}
+                        </button>
+                      </div>
+                    )}
                   </div>
+
+                  {prereqMsg && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        padding: "8px 10px",
+                        borderRadius: 9,
+                        fontSize: 11.5,
+                        color: prereqMsg.ok ? "#2EE59D" : "#FBBF24",
+                        background: "var(--bg-sunken)",
+                        border: "1px solid var(--border-subtle)",
+                      }}
+                    >
+                      {prereqMsg.text}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

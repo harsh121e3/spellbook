@@ -22,6 +22,8 @@ import type {
   NotificationConfig,
   PerformanceMode,
   PowerProfileConfig,
+  PrerequisiteInstallResult,
+  PrerequisitesStatus,
   SpellbookConfig,
   TelemetrySnapshot,
   ThemeId,
@@ -624,6 +626,33 @@ export const api = {
   async importCustomTheme(): Promise<SpellbookConfig | null> {
     if (!isTauri()) return null;
     return invoke<SpellbookConfig | null>("import_custom_theme");
+  },
+  async getPrerequisitesStatus(): Promise<[PrerequisitesStatus, HardwareCapabilities]> {
+    if (!isTauri()) {
+      const caps = await this.getCapabilities();
+      return [
+        {
+          acpi_connected: caps.acpi_connected,
+          is_admin: caps.is_admin,
+          pawn_status: caps.pawn_status,
+          has_ytdlp: true,
+          has_ffmpeg: true,
+          has_winget: true,
+          supports_visual: caps.supports_visual,
+        },
+        caps,
+      ];
+    }
+    return invoke<[PrerequisitesStatus, HardwareCapabilities]>("get_prerequisites_status");
+  },
+  async installPrerequisite(
+    component: "asus-driver" | "pawnio" | "ytdlp" | "ffmpeg" | "media-tools",
+  ): Promise<PrerequisiteInstallResult> {
+    if (!isTauri()) {
+      const [status, capabilities] = await this.getPrerequisitesStatus();
+      return { ok: true, message: `Preview mode: ${component} ready`, status, capabilities };
+    }
+    return invoke<PrerequisiteInstallResult>("install_prerequisite", { component });
   },
   subscribeTelemetry(cb: (snap: TelemetrySnapshot) => void): () => void {
     if (!isTauri()) {

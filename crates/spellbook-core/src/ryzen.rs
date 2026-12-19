@@ -283,6 +283,14 @@ pub fn apply_ryzen_undervolt(steps: i16) -> Result<String, String> {
     }
 }
 
+/// Clears the PawnIO retry backoff after a fresh in-app PawnIO driver installation.
+pub fn reset_backoff() {
+    if let Ok(mut guard) = RYZEN.lock() {
+        guard.last_attempt = None;
+        guard.last_watts = None;
+    }
+}
+
 /// Samples live AMD APU package power in watts from the Ryzen SMU PM table (throttled to <= 1 Hz).
 pub fn sample_ryzen_package_watts() -> Option<f32> {
     if let Ok(guard) = RYZEN.lock() {

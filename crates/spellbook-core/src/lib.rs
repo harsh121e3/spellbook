@@ -308,6 +308,17 @@ impl SpellbookBackend {
         caps
     }
 
+    /// Re-probes live hardware & optional driver status (e.g. immediately after installing PawnIO).
+    pub fn refresh_capabilities(&self) -> HardwareCapabilities {
+        crate::ryzen::reset_backoff();
+        crate::intel::reset_backoff();
+        let caps = self.probe_capabilities();
+        if let Ok(mut guard) = self.cached_capabilities.lock() {
+            *guard = Some(caps.clone());
+        }
+        caps
+    }
+
     pub fn refresh_battery_health(&self) -> BatteryHealthInfo {
         let health = query_battery_health();
         if let Ok(mut guard) = self.cached_capabilities.lock() {

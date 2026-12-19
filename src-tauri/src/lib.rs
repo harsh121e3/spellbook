@@ -1375,6 +1375,28 @@ struct StartupVideoInfo {
     has_ffmpeg: bool,
 }
 
+fn search_winget_packages_for_exe(dir: &std::path::Path, exe_lower: &str, depth: u8) -> Option<std::path::PathBuf> {
+    if depth == 0 {
+        return None;
+    }
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() {
+            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                if name.eq_ignore_ascii_case(exe_lower) {
+                    return Some(path);
+                }
+            }
+        } else if path.is_dir() {
+            if let Some(found) = search_winget_packages_for_exe(&path, exe_lower, depth - 1) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
 fn find_media_tool(exe_name: &str) -> Option<std::path::PathBuf> {
     if let Ok(path_var) = std::env::var("PATH") {
         for dir in std::env::split_paths(&path_var) {
@@ -1385,16 +1407,272 @@ fn find_media_tool(exe_name: &str) -> Option<std::path::PathBuf> {
         }
     }
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        let winget_link = std::path::PathBuf::from(&local)
-            .join("Microsoft")
-            .join("WinGet")
-            .join("Links")
-            .join(exe_name);
+        let winget_base = std::path::PathBuf::from(&local).join("Microsoft").join("WinGet");
+        let winget_link = winget_base.join("Links").join(exe_name);
         if winget_link.is_file() {
             return Some(winget_link);
         }
+        // Also scan WinGet Packages directory so newly installed tools work immediately without restarting Spellbook
+        let pkgs_dir = winget_base.join("Packages");
+        if pkgs_dir.is_dir() {
+            let needle = if exe_name.to_ascii_lowercase().contains("ffmpeg") {
+                "ffmpeg"
+            } else {
+                "yt-dlp"
+            };
+            if let Ok(entries) = std::fs::read_dir(&pkgs_dir) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.is_dir() {
+                        let name = p
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or_default()
+                            .to_ascii_lowercase();
+                        if name.contains(needle) {
+                            if let Some(found) = search_winget_packages_for_exe(&p, exe_name, 4) {
+                                return Some(found);
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     None
+}
+
+fn find_winget_exe() -> Option<std::path::PathBuf> {
+    if let Some(p) = find_media_tool("winget.exe") {
+        return Some(p);
+    }
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        let app_alias = std::path::PathBuf::from(local)
+            .join("Microsoft")
+            .join("WindowsApps")
+            .join("winget.exe");
+        if app_alias.is_file() {
+            return Some(app_alias);
+        }
+    }
+    None
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+struct PrerequisitesStatus {
+    acpi_connected: bool,
+    is_admin: bool,
+    pawn_status: String,
+    has_ytdlp: bool,
+    has_ffmpeg: bool,
+    has_winget: bool,
+    supports_visual: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+struct PrerequisiteInstallResult {
+    ok: bool,
+    message: String,
+    status: PrerequisitesStatus,
+    capabilities: HardwareCapabilities,
+}
+
+fn build_prereq_status(caps: &HardwareCapabilities) -> PrerequisitesStatus {
+    PrerequisitesStatus {
+        acpi_connected: caps.acpi_connected,
+        is_admin: caps.is_admin,
+        pawn_status: caps.pawn_status.clone(),
+        has_ytdlp: find_media_tool("yt-dlp.exe").is_some(),
+        has_ffmpeg: find_media_tool("ffmpeg.exe").is_some(),
+        has_winget: find_winget_exe().is_some(),
+        supports_visual: caps.supports_visual,
+    }
+}
+
+fn run_winget_install(winget: &std::path::Path, package_id: &str) -> Result<String, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let out = std::process::Command::new(winget)
+        .args([
+            "install",
+            "--id",
+            package_id,
+            "--exact",
+            "--accept-source-agreements",
+            "--accept-package-agreements",
+            "--disable-interactivity",
+            "--silent",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("Failed starting winget for {package_id}: {e}"))?;
+
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    let combined = format!("{stdout}\n{stderr}");
+    // WinGet returns 0x8A15002B (-1978335189) when already installed & up-to-date
+    let already_ok = combined.to_ascii_lowercase().contains("already installed")
+        || combined.to_ascii_lowercase().contains("successfully installed");
+    if out.status.success() || already_ok {
+        Ok(format!("{package_id} ready"))
+    } else {
+        let snippet = combined
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("winget exited with an error")
+            .trim()
+            .to_string();
+        Err(format!("{package_id}: {snippet}"))
+    }
+}
+
+#[tauri::command]
+async fn get_prerequisites_status(
+    state: State<'_, AppState>,
+) -> Result<(PrerequisitesStatus, HardwareCapabilities), String> {
+    let b = state.backend.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let caps = b.refresh_capabilities();
+        let status = build_prereq_status(&caps);
+        (status, caps)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn install_prerequisite(
+    state: State<'_, AppState>,
+    component: String,
+) -> Result<PrerequisiteInstallResult, String> {
+    let b = state.backend.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let comp = component.trim().to_ascii_lowercase();
+        let open_url = |url: &str| {
+            let _ = std::process::Command::new("explorer.exe").arg(url).spawn();
+        };
+
+        let (ok, message) = match comp.as_str() {
+            "asus-driver" => {
+                open_url("https://www.asus.com/support/download-center/");
+                (
+                    true,
+                    "Opened official ASUS Support Download Center — search your TUF model and install 'ASUS System Control Interface v3'.".to_string(),
+                )
+            }
+            "pawnio" => {
+                if let Some(winget) = find_winget_exe() {
+                    match run_winget_install(&winget, "namazso.PawnIO") {
+                        Ok(_) => {
+                            std::thread::sleep(Duration::from_millis(900));
+                            let probed = b.refresh_capabilities();
+                            if probed.pawn_status == "available" {
+                                (
+                                    true,
+                                    "PawnIO installed and active — real CPU package wattage & Ryzen undervolting are now unlocked!".to_string(),
+                                )
+                            } else {
+                                (
+                                    true,
+                                    "PawnIO installer finished — restart Spellbook (or Windows if prompted by the kernel driver) to activate.".to_string(),
+                                )
+                            }
+                        }
+                        Err(err) => {
+                            open_url("https://pawnio.eu/");
+                            (
+                                false,
+                                format!("WinGet install couldn't complete ({err}). Opened pawnio.eu so you can run the official signed installer directly."),
+                            )
+                        }
+                    }
+                } else {
+                    open_url("https://pawnio.eu/");
+                    (
+                        false,
+                        "WinGet was not found on this PC — opened pawnio.eu so you can download the official signed PawnIO installer.".to_string(),
+                    )
+                }
+            }
+            "ytdlp" => {
+                if let Some(winget) = find_winget_exe() {
+                    match run_winget_install(&winget, "yt-dlp.yt-dlp") {
+                        Ok(_) => (
+                            find_media_tool("yt-dlp.exe").is_some(),
+                            "yt-dlp installed and ready for YouTube startup clip trimming!".to_string(),
+                        ),
+                        Err(e) => (false, format!("Failed to install yt-dlp: {e}")),
+                    }
+                } else {
+                    open_url("https://github.com/yt-dlp/yt-dlp/releases/latest");
+                    (false, "WinGet not available — opened yt-dlp releases page.".to_string())
+                }
+            }
+            "ffmpeg" => {
+                if let Some(winget) = find_winget_exe() {
+                    match run_winget_install(&winget, "Gyan.FFmpeg") {
+                        Ok(_) => (
+                            find_media_tool("ffmpeg.exe").is_some(),
+                            "FFmpeg installed and ready for local & YouTube clip trimming!".to_string(),
+                        ),
+                        Err(e) => (false, format!("Failed to install FFmpeg: {e}")),
+                    }
+                } else {
+                    open_url("https://www.gyan.dev/ffmpeg/builds/");
+                    (false, "WinGet not available — opened official FFmpeg builds page.".to_string())
+                }
+            }
+            "media-tools" => {
+                if let Some(winget) = find_winget_exe() {
+                    let mut notes = Vec::new();
+                    let mut all_ok = true;
+                    if find_media_tool("yt-dlp.exe").is_none() {
+                        match run_winget_install(&winget, "yt-dlp.yt-dlp") {
+                            Ok(_) => notes.push("yt-dlp installed".to_string()),
+                            Err(e) => {
+                                all_ok = false;
+                                notes.push(format!("yt-dlp failed ({e})"));
+                            }
+                        }
+                    } else {
+                        notes.push("yt-dlp already ready".to_string());
+                    }
+                    if find_media_tool("ffmpeg.exe").is_none() {
+                        match run_winget_install(&winget, "Gyan.FFmpeg") {
+                            Ok(_) => notes.push("FFmpeg installed".to_string()),
+                            Err(e) => {
+                                all_ok = false;
+                                notes.push(format!("FFmpeg failed ({e})"));
+                            }
+                        }
+                    } else {
+                        notes.push("FFmpeg already ready".to_string());
+                    }
+                    (all_ok, notes.join(" · "))
+                } else {
+                    open_url("https://github.com/yt-dlp/yt-dlp/releases/latest");
+                    (
+                        false,
+                        "WinGet was not found on this PC — opened yt-dlp releases page for manual setup.".to_string(),
+                    )
+                }
+            }
+            _ => (false, format!("Unknown prerequisite component: {component}")),
+        };
+
+        let caps = b.refresh_capabilities();
+        let status = build_prereq_status(&caps);
+        PrerequisiteInstallResult {
+            ok,
+            message,
+            status,
+            capabilities: caps,
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 fn transcode_to_webview_intro(
@@ -2699,6 +2977,8 @@ pub fn run(start_minimized: bool) {
             import_startup_video,
             import_startup_video_youtube,
             clear_startup_video,
+            get_prerequisites_status,
+            install_prerequisite,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Spellbook");

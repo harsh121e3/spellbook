@@ -64,7 +64,9 @@ Because Spellbook was **vibe-coded** and is still at `v1.0.0`, your feedback mak
 1. **Windows 10 or Windows 11 (64-bit)** with Microsoft Edge WebView2 Runtime (pre-installed on Windows 11).
 2. **ASUS System Control Interface v3** (provides `\\.\ATKACPI` for thermal modes, fan curves, battery cap, GPU Eco/MUX, and TUF keyboard control).
 3. **Administrator privileges** (requested automatically on release builds for ACPI/service/ETW FPS access).
-4. **Optional — [PawnIO Driver](https://pawnio.eu/):** Enables real hardware CPU package wattage (AMD Ryzen SMU & Intel RAPL MSR) and AMD Ryzen Curve Optimizer undervolting.
+4. **Optional Add-Ons (1-Click Install Inside Spellbook → Settings → System):**
+   - **[PawnIO Driver](https://pawnio.eu/)** (`namazso.PawnIO`) — enables real hardware CPU package wattage (AMD Ryzen SMU & Intel RAPL MSR) and AMD Ryzen Curve Optimizer undervolting.
+   - **`yt-dlp` + `FFmpeg`** (`yt-dlp.yt-dlp` & `Gyan.FFmpeg`) — enables the optional `From → To` YouTube startup clip trimmer for custom themes.
 
 ## Workspace Layout
 

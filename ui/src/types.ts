@@ -481,3 +481,20 @@ export interface HidGamepadInfo {
   raw_report_hex: string | null;
   active_hid_signals: string[];
 }
+
+export interface PrerequisitesStatus {
+  acpi_connected: boolean;
+  is_admin: boolean;
+  pawn_status: string;
+  has_ytdlp: boolean;
+  has_ffmpeg: boolean;
+  has_winget: boolean;
+  supports_visual: boolean;
+}
+
+export interface PrerequisiteInstallResult {
+  ok: boolean;
+  message: string;
+  status: PrerequisitesStatus;
+  capabilities: HardwareCapabilities;
+}
