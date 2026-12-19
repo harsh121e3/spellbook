@@ -17,6 +17,7 @@ interface HomeVitalsDeckProps {
   caps: HardwareCapabilities;
   tel: TelemetrySnapshot;
   activeProfile: PowerProfileConfig;
+  columns?: 2 | 4;
   onOpenBattery: () => void;
   onOpenPerformance: () => void;
 }
@@ -99,6 +100,7 @@ export function HomeVitalsDeck({
   caps,
   tel,
   activeProfile,
+  columns = 4,
   onOpenBattery,
   onOpenPerformance,
 }: HomeVitalsDeckProps) {
@@ -207,7 +209,10 @@ export function HomeVitalsDeck({
   const fanTone = maxRpm > 80 ? "var(--accent)" : "var(--accent-2)";
 
   return (
-    <section className="vitals-deck">
+    <section
+      className="vitals-deck"
+      style={columns === 2 ? { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" } : undefined}
+    >
       {/* ==================== 1. LIVE MEMORY (RAM) CARD ==================== */}
       <div className="vital-card" title={`RAM: ${ramUsedGb} GB used of ${ramTotalGb} GB (${ramPct}%)`}>
         <CornerAccent style={meta.cornerStyle} />

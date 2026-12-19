@@ -267,6 +267,9 @@ impl SpellbookBackend {
         if let Some(b) = get_lcd_brightness() {
             config.screen_brightness = b;
         }
+        if let Some(tp) = crate::system_info::get_touchpad_enabled() {
+            config.touchpad_enabled = tp;
+        }
         let _ = config.save();
 
         let (disk, external_drives) = sample_storage_and_drives();
@@ -1252,6 +1255,18 @@ impl SpellbookBackend {
         self.set_visual(next, cur.color_temp)
     }
 
+    pub fn set_home_layout(&self, layout: String) -> SpellbookConfig {
+        let normalized = match layout.trim().to_ascii_lowercase().as_str() {
+            "bento" => "bento",
+            "zen" => "zen",
+            _ => "classic",
+        };
+        let mut cfg = self.config.lock().expect("config mutex poisoned");
+        cfg.home_layout = normalized.to_string();
+        let _ = cfg.save();
+        cfg.clone()
+    }
+
     pub fn set_system_flags(
         &self,
         fn_lock: bool,
@@ -1261,10 +1276,23 @@ impl SpellbookBackend {
         startup_sound: Option<bool>,
         minimize_to_tray: Option<bool>,
     ) -> SpellbookConfig {
+        let (prev_fn_lock, prev_boot_sound) = {
+            let cfg = self.config.lock().expect("config mutex poisoned");
+            (cfg.fn_lock, cfg.boot_sound)
+        };
+
+        let resolved_tp = touchpad_enabled.map(|tp| {
+            let actual = crate::system_info::set_touchpad_enabled(tp);
+            append_log(&format!(
+                "set_touchpad_enabled(requested={tp}) -> os_enabled={actual}"
+            ));
+            actual
+        });
+
         let mut cfg = self.config.lock().expect("config mutex poisoned");
         cfg.fn_lock = fn_lock;
         cfg.boot_sound = boot_sound;
-        if let Some(tp) = touchpad_enabled {
+        if let Some(tp) = resolved_tp {
             cfg.touchpad_enabled = tp;
         }
         if let Some(sa) = startup_animation {
@@ -1276,16 +1304,24 @@ impl SpellbookBackend {
         if let Some(mt) = minimize_to_tray {
             cfg.minimize_to_tray = mt;
         }
+
         light_engine::set_software_fn_lock(fn_lock);
-        if self.acpi.is_connected() {
-            let acpi_fn = self.acpi.set_fn_lock(fn_lock);
-            let _ = self.acpi.set_boot_sound(boot_sound);
+        if fn_lock {
+            light_engine::ensure_keypress_hook_started();
+        }
+        if fn_lock != prev_fn_lock {
+            let acpi_fn = if self.acpi.is_connected() {
+                Some(self.acpi.set_fn_lock(fn_lock))
+            } else {
+                None
+            };
             let hid_fn = crate::aura::set_fn_lock_hid(fn_lock);
             append_log(&format!(
                 "set_fn_lock({fn_lock}): acpi={acpi_fn:?}, hid_0x5A={hid_fn}, sw_hook=true"
             ));
-        } else {
-            let _ = crate::aura::set_fn_lock_hid(fn_lock);
+        }
+        if boot_sound != prev_boot_sound && self.acpi.is_connected() {
+            let _ = self.acpi.set_boot_sound(boot_sound);
         }
         let _ = cfg.save();
         cfg.clone()
@@ -1825,10 +1861,14 @@ impl SpellbookBackend {
 
     /// Directly toggles the default Windows microphone mute + ASUS M3 LED (used by Home quick tile).
     pub fn toggle_mic_mute_direct(&self) -> Result<bool, String> {
-        let muted = crate::audio::toggle_mic_mute()?;
+        let muted = crate::audio::toggle_mic_mute().map_err(|e| {
+            append_log(&format!("Mic Mute UI toggle error: {e}"));
+            e
+        })?;
         if self.acpi.is_connected() {
             let _ = self.acpi.set_mic_mute_led(muted);
         }
+        append_log(&format!("Mic Mute toggled via UI -> muted={muted}"));
         Ok(muted)
     }
 

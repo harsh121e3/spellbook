@@ -7,6 +7,8 @@ export type BuiltinThemeId =
   | "liquid-glass-light"
   | "arcane";
 
+export type HomeLayout = "classic" | "bento" | "zen";
+
 export type ThemeId = string;
 
 export type CustomCardStyle = "minimal" | "glass" | "sharp" | "bordered" | "neon";
@@ -262,6 +264,7 @@ export interface AutomationConfig {
 
 export interface SpellbookConfig {
   theme: ThemeId;
+  home_layout?: HomeLayout;
   custom_accent_hex: string;
   custom_themes: CustomTheme[];
   performance_mode: PerformanceMode;

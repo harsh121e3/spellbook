@@ -19,6 +19,7 @@ import type {
   GpuSwitchResult,
   HardwareCapabilities,
   HidGamepadInfo,
+  HomeLayout,
   HotkeyBindings,
   HudOverlayConfig,
   InstalledGame,
@@ -41,6 +42,7 @@ const defaultCurve = (pairs: [number, number][]): FanCurve => ({
 
 let mockConfig: SpellbookConfig = {
   theme: "dark",
+  home_layout: "classic",
   custom_accent_hex: "#7AAEFF",
   custom_themes: [],
   performance_mode: "balanced",
@@ -273,6 +275,13 @@ export const api = {
       return structuredClone(mockConfig);
     }
     return invoke<SpellbookConfig>("set_theme", { theme, customAccentHex: customAccentHex ?? null });
+  },
+  async setHomeLayout(layout: HomeLayout): Promise<SpellbookConfig> {
+    if (!isTauri()) {
+      mockConfig = { ...mockConfig, home_layout: layout };
+      return structuredClone(mockConfig);
+    }
+    return invoke<SpellbookConfig>("set_home_layout", { layout });
   },
   async setPerformanceMode(mode: PerformanceMode): Promise<SpellbookConfig> {
     if (!isTauri()) {
@@ -661,13 +670,13 @@ export const api = {
   async checkAppUpdate(): Promise<AppUpdateInfo> {
     if (!isTauri()) {
       return {
-        current_version: "1.1.0",
-        latest_version: "1.1.0",
+        current_version: "1.1.1",
+        latest_version: "1.1.1",
         update_available: false,
-        release_name: "Spellbook v1.1.0",
+        release_name: "Spellbook v1.1.1",
         release_notes: "Up to date (preview mode).",
-        release_url: "https://github.com/harsh121e3/spellbook/releases/tag/v1.1.0",
-        asset_name: "Spellbook-v1.1.0-win64.exe",
+        release_url: "https://github.com/harsh121e3/spellbook/releases/tag/v1.1.1",
+        asset_name: "Spellbook-v1.1.1-win64.exe",
         download_url: null,
         asset_size_bytes: 11_980_000,
         published_at: "2026-12-20",

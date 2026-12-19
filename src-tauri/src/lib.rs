@@ -685,6 +685,20 @@ fn sanitize_community_css(css: &str) -> String {
 }
 
 #[tauri::command]
+async fn set_home_layout(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    layout: String,
+) -> Result<SpellbookConfig, String> {
+    let b = state.backend.clone();
+    let cfg = tauri::async_runtime::spawn_blocking(move || b.set_home_layout(layout))
+        .await
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit("config-changed", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
 async fn set_theme(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -3283,6 +3297,7 @@ pub fn run(start_minimized: bool) {
             get_capabilities,
             get_telemetry,
             set_theme,
+            set_home_layout,
             save_custom_theme,
             delete_custom_theme,
             pick_theme_asset,

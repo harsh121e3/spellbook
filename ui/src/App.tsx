@@ -15,6 +15,7 @@ import {
   HardDrive,
   Home,
   Keyboard,
+  LayoutGrid,
   Layers,
   Mic,
   MicOff,
@@ -48,6 +49,7 @@ import { ControllerTester } from "./components/ControllerTester";
 import { CustomThemeStudioModal } from "./components/CustomThemeStudioModal";
 import { FanCurveEditor } from "./components/FanCurveEditor";
 import { GrimoireGauge } from "./components/GrimoireGauge";
+import { BentoCockpitHome, ZenShowcaseHome, type HomeLayoutSharedProps } from "./components/HomeLayouts";
 import { HomeVitalsDeck } from "./components/HomeVitalsDeck";
 import { KeyboardPreview } from "./components/KeyboardPreview";
 import { PortalEmblem } from "./components/PortalEmblem";
@@ -81,6 +83,7 @@ import type {
   GpuLockingApp,
   GpuMode,
   HardwareCapabilities,
+  HomeLayout,
   HotkeyBindings,
   InstalledGame,
   PerformanceMode,
@@ -302,6 +305,10 @@ export function App() {
   const [galleryQuery, setGalleryQuery] = useState("");
   const [galleryTag, setGalleryTag] = useState<string>("all");
   const [galleryInstallingId, setGalleryInstallingId] = useState<string | null>(null);
+  const [homeActionMsg, setHomeActionMsg] = useState<string | null>(null);
+  const [visualBusy, setVisualBusy] = useState(false);
+  const homeActionTimerRef = useRef<number | null>(null);
+  const brightnessTimerRef = useRef<number | null>(null);
   const configRef = useRef<SpellbookConfig | null>(null);
   configRef.current = config;
 
@@ -797,13 +804,138 @@ export function App() {
     }
   };
 
+  const flashHomeMsg = useCallback((msg: string) => {
+    setHomeActionMsg(msg);
+    if (homeActionTimerRef.current) window.clearTimeout(homeActionTimerRef.current);
+    homeActionTimerRef.current = window.setTimeout(() => setHomeActionMsg(null), 3200);
+  }, []);
+
   const handleRefreshRate = async (hz: number) => {
     if (!caps) return;
     try {
       const info = await api.setRefreshRate(hz);
       setCaps({ ...caps, display: info });
-    } catch {
-      // Ignore unsupported mode errors
+    } catch (err) {
+      flashHomeMsg(`Refresh rate switch failed: ${String(err)}`);
+    }
+  };
+
+  useEffect(() => {
+    if (page !== "home" && page !== "devices") return;
+    const syncMic = () => {
+      void api.getMicMuted().then((m) => setMicMuted(m)).catch(() => {});
+    };
+    const id = window.setInterval(syncMic, 4000);
+    return () => window.clearInterval(id);
+  }, [page]);
+
+  const handleScreenBrightness = (v: number) => {
+    if (!config) return;
+    setConfig((prev) => (prev ? { ...prev, screen_brightness: v } : prev));
+    if (brightnessTimerRef.current) window.clearTimeout(brightnessTimerRef.current);
+    brightnessTimerRef.current = window.setTimeout(() => {
+      brightnessTimerRef.current = null;
+      void api.setScreenBrightness(v).catch(() => {});
+    }, 55);
+  };
+
+  const handleToggleTouchpad = async () => {
+    if (!config) return;
+    const desired = !config.touchpad_enabled;
+    try {
+      const updated = await api.setSystemFlags({
+        fnLock: config.fn_lock,
+        bootSound: config.boot_sound,
+        touchpadEnabled: desired,
+      });
+      setConfig(updated);
+      flashHomeMsg(updated.touchpad_enabled ? "Precision TouchPad enabled" : "Precision TouchPad disabled");
+    } catch (err) {
+      flashHomeMsg(`Touchpad toggle failed: ${String(err)}`);
+    }
+  };
+
+  const handleToggleMic = async () => {
+    try {
+      const muted = await api.toggleMicMute();
+      setMicMuted(muted);
+      flashHomeMsg(muted ? "Microphone muted (M3 LED on)" : "Microphone live");
+    } catch (err) {
+      flashHomeMsg(`Mic toggle failed: ${String(err)}`);
+    }
+  };
+
+  const handleToggleFnLock = async () => {
+    if (!config) return;
+    const next = !config.fn_lock;
+    try {
+      const updated = await api.setSystemFlags({ fnLock: next, bootSound: config.boot_sound });
+      setConfig(updated);
+      flashHomeMsg(
+        updated.fn_lock
+          ? "Fn-Lock On — bare F1–F10 trigger media/ASUS shortcuts"
+          : "Fn-Lock Off — standard F1–F12 keys",
+      );
+    } catch (err) {
+      flashHomeMsg(`Fn-Lock failed: ${String(err)}`);
+    }
+  };
+
+  const handleToggleHud = async () => {
+    if (!config) return;
+    const nextEnabled = !config.hud.enabled;
+    try {
+      const updated = await api.setHudConfig({ ...config.hud, enabled: nextEnabled, move_mode: false });
+      setConfig(updated);
+      if (nextEnabled && updated.hud.game_only) {
+        flashHomeMsg("FPS HUD armed — appears in fullscreen games (turn off 'Game Only' in Display to show on desktop)");
+      } else {
+        flashHomeMsg(nextEnabled ? "Floating FPS HUD shown" : "Floating FPS HUD hidden");
+      }
+    } catch (err) {
+      flashHomeMsg(`HUD toggle failed: ${String(err)}`);
+    }
+  };
+
+  const handleCycleVisual = async () => {
+    if (!config || visualBusy) return;
+    const order: VisualMode[] = ["default", "fps", "rts", "racing", "cinema", "vivid", "eyecare"];
+    const next = order[(order.indexOf(config.visual_mode) + 1) % order.length];
+    setVisualBusy(true);
+    try {
+      const updated = await api.setVisual(next, config.color_temp);
+      setConfig(updated);
+      flashHomeMsg(`GameVisual switched to ${next.toUpperCase()}`);
+    } catch (err) {
+      flashHomeMsg(`GameVisual failed: ${String(err)}`);
+    } finally {
+      setVisualBusy(false);
+    }
+  };
+
+  const handleToggleCustomFans = async () => {
+    if (!config) return;
+    const prof = config[profileKey(config.performance_mode)];
+    const nextApply = !prof.apply_custom_fans;
+    try {
+      const updated = await api.updatePowerProfile(config.performance_mode, {
+        ...prof,
+        apply_custom_fans: nextApply,
+      });
+      setConfig(updated);
+      flashHomeMsg(nextApply ? "Custom fan curves active" : "Restored ASUS BIOS Auto fans");
+    } catch (err) {
+      flashHomeMsg(`Fan toggle failed: ${String(err)}`);
+    }
+  };
+
+  const handleQuickLightMode = async (mode: AuraMode) => {
+    if (!config) return;
+    const nextBrightness = config.aura.brightness === 0 ? 1 : config.aura.brightness;
+    try {
+      setConfig(await api.setAura({ ...config.aura, accent_sync: false, mode, brightness: nextBrightness }));
+    } catch (err) {
+      flashHomeMsg(`Lighting update failed: ${String(err)}`);
     }
   };
 
@@ -1076,8 +1208,63 @@ export function App() {
             </div>
           </div>
         )}
-        {/* ==================== HOME (GRIMOIRE HUD) ==================== */}
-        {page === "home" && (
+        {/* ==================== HOME (SWITCHABLE LAYOUTS: CLASSIC / BENTO / ZEN) ==================== */}
+        {page === "home" && (() => {
+          const homeLayout: HomeLayout = config.home_layout ?? "classic";
+          const mageMood =
+            config.performance_mode === "turbo" || (tel.cpu_temp_c ?? 0) >= 78
+              ? "overdrive"
+              : tel.battery_is_charging
+                ? "charging"
+                : (tel.cpu_temp_c ?? 0) >= 60
+                  ? "active"
+                  : "idle";
+          const sharedHomeProps: HomeLayoutSharedProps = {
+            config,
+            caps,
+            tel,
+            activeCustomTheme,
+            activeEmblemUrl,
+            activeProfile,
+            lore,
+            mageMood,
+            cpuPct,
+            gpuPct,
+            gpuSub,
+            gpuBusy,
+            muxRebootPending,
+            micMuted,
+            visualBusy,
+            homeActionMsg,
+            onSetPerformanceMode: (m) => void api.setPerformanceMode(m).then(setConfig),
+            onRequestGpuMode: (g) => requestGpuModeSwitch(g),
+            onSetRefreshRate: (hz) => void handleRefreshRate(hz),
+            onToggleOverdrive: () =>
+              void api
+                .setDisplayFlags(!config.screen_overdrive, config.miniled_multizone, config.screen_auto_refresh)
+                .then(setConfig),
+            onSetBatteryLimit: (cap) => void api.setBatteryLimit(cap).then(setConfig),
+            onQuickLightMode: (mode) => void handleQuickLightMode(mode),
+            onSetLightBrightness: (lvl) => void api.setAura({ ...config.aura, brightness: lvl }).then(setConfig),
+            onScreenBrightness: handleScreenBrightness,
+            onToggleTouchpad: () => void handleToggleTouchpad(),
+            onToggleMic: () => void handleToggleMic(),
+            onToggleFnLock: () => void handleToggleFnLock(),
+            onToggleHud: () => void handleToggleHud(),
+            onCycleVisual: () => void handleCycleVisual(),
+            onToggleCustomFans: () => void handleToggleCustomFans(),
+            onOpenPage: (target) => setPage(target),
+            onOpenDrive: (letter) => void api.openDrive(letter),
+          };
+
+          if (homeLayout === "bento") {
+            return <BentoCockpitHome {...sharedHomeProps} />;
+          }
+          if (homeLayout === "zen") {
+            return <ZenShowcaseHome {...sharedHomeProps} />;
+          }
+
+          return (
           <div className="grimoire-home">
             {/* 3-Column Hero Row with Animated Energy Conduits linking CPU ⇄ Mage ⇄ GPU */}
             <section className="hero-row" style={{ position: "relative" }}>
@@ -1329,9 +1516,7 @@ export function App() {
                     <button
                       key={item.id}
                       className={`dock-btn ${!config.aura.accent_sync && config.aura.mode === item.id ? "active" : ""}`}
-                      onClick={async () =>
-                        setConfig(await api.setAura({ ...config.aura, accent_sync: false, mode: item.id }))
-                      }
+                      onClick={() => void handleQuickLightMode(item.id)}
                     >
                       {item.label}
                     </button>
@@ -1378,11 +1563,7 @@ export function App() {
                   min={5}
                   max={100}
                   value={config.screen_brightness}
-                  onChange={async (e) => {
-                    const v = Number(e.target.value);
-                    setConfig({ ...config, screen_brightness: v });
-                    await api.setScreenBrightness(v);
-                  }}
+                  onChange={(e) => handleScreenBrightness(Number(e.target.value))}
                   style={{ flex: 1 }}
                 />
                 <span style={{ fontSize: 11, fontWeight: 800, color: "var(--accent)", minWidth: 32, textAlign: "right" }}>
@@ -1393,92 +1574,72 @@ export function App() {
               {/* 1-Click Hardware Toggles */}
               <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
                 <button
+                  type="button"
                   className={`dock-btn ${config.touchpad_enabled ? "active" : ""}`}
                   style={{ padding: "5px 10px", flex: "none" }}
-                  title="Toggle Precision Touchpad (Fn+F10)"
-                  onClick={async () =>
-                    setConfig(
-                      await api.setSystemFlags({
-                        fnLock: config.fn_lock,
-                        bootSound: config.boot_sound,
-                        touchpadEnabled: !config.touchpad_enabled,
-                      }),
-                    )
-                  }
+                  title="Toggle Windows Precision TouchPad (Ctrl+Win+F24)"
+                  onClick={() => void handleToggleTouchpad()}
                 >
                   Touchpad: {config.touchpad_enabled ? "On" : "Off"}
                 </button>
 
                 <button
+                  type="button"
                   className={`dock-btn ${micMuted ? "active-2" : ""}`}
                   style={{ padding: "5px 10px", flex: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
                   title="Toggle Microphone Mute & M3 LED"
-                  onClick={async () => {
-                    try {
-                      setMicMuted(await api.toggleMicMute());
-                    } catch {
-                      // ignore
-                    }
-                  }}
+                  onClick={() => void handleToggleMic()}
                 >
                   {micMuted ? <MicOff size={11} /> : <Mic size={11} />}
                   Mic: {micMuted ? "Muted" : "Live"}
                 </button>
 
                 <button
+                  type="button"
                   className={`dock-btn ${config.fn_lock ? "active" : ""}`}
                   style={{ padding: "5px 10px", flex: "none" }}
-                  title="Toggle Fn-Lock (F1–F12 vs Media keys)"
-                  onClick={async () =>
-                    setConfig(
-                      await api.setSystemFlags({ fnLock: !config.fn_lock, bootSound: config.boot_sound }),
-                    )
-                  }
+                  title="Toggle Fn-Lock (F1–F10 media & ASUS shortcuts)"
+                  onClick={() => void handleToggleFnLock()}
                 >
                   Fn-Lock: {config.fn_lock ? "On" : "Off"}
                 </button>
 
                 <button
+                  type="button"
                   className={`dock-btn ${config.hud.enabled ? "active" : ""}`}
                   style={{ padding: "5px 10px", flex: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
                   title="Toggle Floating Game FPS HUD Overlay"
-                  onClick={async () =>
-                    setConfig(await api.setHudConfig({ ...config.hud, enabled: !config.hud.enabled, move_mode: false }))
-                  }
+                  onClick={() => void handleToggleHud()}
                 >
                   <Layers size={11} />
-                  FPS HUD: {config.hud.enabled ? "On" : "Off"}
+                  FPS HUD: {!config.hud.enabled ? "Off" : config.hud.game_only ? "Armed" : "On"}
                 </button>
 
                 {caps.supports_visual && (
                   <button
+                    type="button"
                     className="dock-btn"
+                    disabled={visualBusy}
                     style={{ padding: "5px 10px", flex: "none" }}
                     title="Click to cycle ASUS GameVisual colour preset"
-                    onClick={async () => {
-                      const order: VisualMode[] = ["default", "fps", "rts", "racing", "cinema", "vivid", "eyecare"];
-                      const next = order[(order.indexOf(config.visual_mode) + 1) % order.length];
-                      try {
-                        setConfig(await api.setVisual(next, config.color_temp));
-                      } catch {
-                        // ignore
-                      }
-                    }}
+                    onClick={() => void handleCycleVisual()}
                   >
                     Visual: {config.visual_mode.toUpperCase()}
                   </button>
                 )}
 
                 <button
+                  type="button"
                   className={`dock-btn ${activeProfile.apply_custom_fans ? "active-2" : ""}`}
                   style={{ padding: "5px 10px", flex: "none" }}
-                  title="Click to switch between Custom Fan Curves and BIOS Auto Fans (open Performance for full curve editor)"
-                  onClick={() => setPage("performance")}
+                  title="Click to toggle between Custom Fan Curves and BIOS Auto Fans"
+                  onClick={() => void handleToggleCustomFans()}
                 >
                   Fans: {activeProfile.apply_custom_fans ? "Custom" : "BIOS Auto"}
                 </button>
 
                 <button
+                  type="button"
                   className="dock-btn"
                   style={{ padding: "5px 10px", flex: "none" }}
                   title="Open dedicated Games Auto-Boost Hub"
@@ -1488,6 +1649,11 @@ export function App() {
                   Games ({config.automation.app_rules.length})
                 </button>
               </div>
+              {homeActionMsg && (
+                <div style={{ width: "100%", fontSize: 11, color: "var(--accent)", fontWeight: 600 }}>
+                  {homeActionMsg}
+                </div>
+              )}
             </section>
 
             {/* Interactive Multi-Mode Thermal & FPS Visualizer */}
@@ -1584,7 +1750,8 @@ export function App() {
               </section>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {/* ==================== DEDICATED GAMES HUB PAGE (AAA SHOWCASE LIBRARY) ==================== */}
         {page === "games" &&
@@ -5612,6 +5779,117 @@ export function App() {
 
               return (
               <div style={{ display: "grid", gap: 14 }}>
+                {/* HOME DASHBOARD LAYOUT SWITCHER (3 DISTINCT COMPOSITIONS) */}
+                <div className="card">
+                  <div className="card-title" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                      <LayoutGrid size={15} style={{ color: "var(--accent)" }} />
+                      Home Dashboard Layout
+                    </span>
+                    <span style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 500 }}>
+                      Works seamlessly with every built-in &amp; custom theme
+                    </span>
+                  </div>
+
+                  <div className="layout-picker-grid">
+                    {(
+                      [
+                        {
+                          id: "classic" as HomeLayout,
+                          title: "Arcane Altar",
+                          badge: "Classic",
+                          desc: "Symmetric dual CPU/GPU dials flanking the animated Code Mage centerpiece, horizontal dock & wide chart.",
+                        },
+                        {
+                          id: "bento" as HomeLayout,
+                          title: "Bento Cockpit",
+                          badge: "Asymmetric",
+                          desc: "Tall Sanctuary sidebar on the left with thermal graph, quick command pad & 3-tile controls above the fold.",
+                        },
+                        {
+                          id: "zen" as HomeLayout,
+                          title: "Zen Showcase",
+                          badge: "Wallpaper First",
+                          desc: "Open unobstructed art stage for custom wallpapers, bold typographic stats & unified frosted command ribbon.",
+                        },
+                      ]
+                    ).map((opt) => {
+                      const active = (config.home_layout ?? "classic") === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`layout-choice-card ${active ? "active" : ""}`}
+                          onClick={async () => setConfig(await api.setHomeLayout(opt.id))}
+                        >
+                          <div className="layout-wireframe">
+                            {opt.id === "classic" && (
+                              <svg viewBox="0 0 180 64" width="100%" height="100%" aria-hidden="true">
+                                <circle cx="34" cy="20" r="11" fill="none" stroke="var(--accent)" strokeWidth="2" opacity="0.85" />
+                                <circle cx="90" cy="20" r="13" fill="var(--accent)" fillOpacity="0.22" stroke="var(--accent)" strokeWidth="1.6" />
+                                <circle cx="146" cy="20" r="11" fill="none" stroke="var(--accent-2)" strokeWidth="2" opacity="0.85" />
+                                <rect x="6" y="38" width="31" height="10" rx="3" fill="var(--border-strong)" opacity="0.55" />
+                                <rect x="40" y="38" width="31" height="10" rx="3" fill="var(--border-strong)" opacity="0.55" />
+                                <rect x="74" y="38" width="31" height="10" rx="3" fill="var(--border-strong)" opacity="0.55" />
+                                <rect x="108" y="38" width="31" height="10" rx="3" fill="var(--border-strong)" opacity="0.55" />
+                                <rect x="142" y="38" width="32" height="10" rx="3" fill="var(--border-strong)" opacity="0.55" />
+                                <rect x="6" y="51" width="168" height="9" rx="3" fill="var(--accent)" fillOpacity="0.24" />
+                              </svg>
+                            )}
+                            {opt.id === "bento" && (
+                              <svg viewBox="0 0 180 64" width="100%" height="100%" aria-hidden="true">
+                                <rect x="5" y="4" width="52" height="56" rx="5" fill="var(--accent)" fillOpacity="0.16" stroke="var(--accent)" strokeWidth="1.3" />
+                                <circle cx="31" cy="21" r="10" fill="var(--accent)" fillOpacity="0.35" />
+                                <rect x="11" y="36" width="18" height="8" rx="2" fill="var(--border-strong)" opacity="0.7" />
+                                <rect x="33" y="36" width="18" height="8" rx="2" fill="var(--accent-2)" opacity="0.55" />
+                                <rect x="11" y="47" width="40" height="8" rx="2" fill="var(--border-strong)" opacity="0.5" />
+                                <rect x="62" y="4" width="68" height="24" rx="4" fill="var(--accent)" fillOpacity="0.22" />
+                                <rect x="134" y="4" width="41" height="24" rx="4" fill="var(--border-strong)" opacity="0.55" />
+                                <rect x="62" y="32" width="35" height="13" rx="3" fill="var(--border-strong)" opacity="0.5" />
+                                <rect x="101" y="32" width="35" height="13" rx="3" fill="var(--border-strong)" opacity="0.5" />
+                                <rect x="140" y="32" width="35" height="13" rx="3" fill="var(--border-strong)" opacity="0.5" />
+                                <rect x="62" y="49" width="113" height="11" rx="3" fill="var(--accent-2)" fillOpacity="0.24" />
+                              </svg>
+                            )}
+                            {opt.id === "zen" && (
+                              <svg viewBox="0 0 180 64" width="100%" height="100%" aria-hidden="true">
+                                <rect x="6" y="6" width="76" height="24" rx="6" fill="var(--accent)" fillOpacity="0.2" stroke="var(--accent)" strokeWidth="1.2" />
+                                <circle cx="20" cy="18" r="7" fill="var(--accent)" fillOpacity="0.45" />
+                                <rect x="32" y="13" width="22" height="5" rx="2" fill="var(--text-primary)" opacity="0.8" />
+                                <rect x="32" y="21" width="42" height="3" rx="1.5" fill="var(--accent-2)" opacity="0.75" />
+                                <rect x="134" y="6" width="40" height="8" rx="4" fill="var(--border-strong)" opacity="0.6" />
+                                <rect x="6" y="34" width="168" height="9" rx="4" fill="var(--accent)" fillOpacity="0.28" />
+                                <rect x="6" y="47" width="96" height="13" rx="3" fill="var(--border-strong)" opacity="0.5" />
+                                <rect x="106" y="47" width="32" height="13" rx="3" fill="var(--accent-2)" fillOpacity="0.26" />
+                                <rect x="142" y="47" width="32" height="13" rx="3" fill="var(--accent-2)" fillOpacity="0.26" />
+                              </svg>
+                            )}
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                            <span style={{ fontSize: 13, fontWeight: 800 }}>{opt.title}</span>
+                            <span
+                              style={{
+                                fontSize: 9.5,
+                                fontWeight: 800,
+                                padding: "2px 7px",
+                                borderRadius: 999,
+                                background: active ? "var(--accent)" : "var(--bg-card)",
+                                color: active ? "#090C12" : "var(--text-muted)",
+                                textTransform: "uppercase",
+                              }}
+                            >
+                              {active ? "Active" : opt.badge}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 11, color: "var(--text-muted)", lineHeight: 1.35 }}>
+                            {opt.desc}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* BUILT-IN MINIMAL THEMES */}
                 <div className="card">
                   <div

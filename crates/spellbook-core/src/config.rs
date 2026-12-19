@@ -652,6 +652,8 @@ impl Default for AutomationConfig {
 #[serde(default)]
 pub struct SpellbookConfig {
     pub theme: ThemeId,
+    /// Home dashboard layout: `"classic"` | `"bento"` | `"zen"`
+    pub home_layout: String,
     pub custom_accent_hex: String,
     pub custom_themes: Vec<CustomTheme>,
     pub performance_mode: PerformanceMode,
@@ -689,6 +691,7 @@ impl Default for SpellbookConfig {
     fn default() -> Self {
         Self {
             theme: "dark".to_string(),
+            home_layout: "classic".to_string(),
             custom_accent_hex: "#7AAEFF".to_string(),
             custom_themes: Vec::new(),
             performance_mode: PerformanceMode::Balanced,

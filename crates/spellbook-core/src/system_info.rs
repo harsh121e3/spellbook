@@ -40,6 +40,10 @@ use windows::Win32::System::Wmi::{
     IWbemClassObject, IWbemLocator, IWbemServices, WbemLocator, WBEM_FLAG_FORWARD_ONLY,
     WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_GENERIC_FLAG_TYPE,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_F24,
+    VK_LCONTROL, VK_LWIN,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextLengthW,
     GetWindowThreadProcessId, IsWindowVisible,
@@ -575,6 +579,45 @@ pub fn get_touchpad_enabled() -> Option<bool> {
         w!("Enabled"),
     )
     .map(|v| v != 0)
+}
+
+/// Toggles the Windows 10/11 Precision TouchPad via the native OS shortcut (`Ctrl + Win + F24`,
+/// identical to Windows Settings and `seerge/g-helper`) when the current OS state differs from
+/// `desired`, then returns the confirmed resulting state.
+pub fn set_touchpad_enabled(desired: bool) -> bool {
+    if let Some(current) = get_touchpad_enabled() {
+        if current == desired {
+            return current;
+        }
+    }
+
+    let make_key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+
+    let seq = [
+        make_key(VK_LCONTROL, false),
+        make_key(VK_LWIN, false),
+        make_key(VK_F24, false),
+        make_key(VK_F24, true),
+        make_key(VK_LWIN, true),
+        make_key(VK_LCONTROL, true),
+    ];
+
+    unsafe {
+        let _ = SendInput(&seq, std::mem::size_of::<INPUT>() as i32);
+    }
+    std::thread::sleep(Duration::from_millis(110));
+    get_touchpad_enabled().unwrap_or(desired)
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
