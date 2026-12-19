@@ -107,6 +107,17 @@ pub struct CustomTheme {
     /// Optional custom cloak/hat & trim hex (empty = auto from accent/surface)
     pub mage_cloak_hex: String,
     pub mage_trim_hex: String,
+    /// Floating familiar sidekick: "" | "none" | "wisp" | "dragon" | "fox" | "drone" | "slime"
+    pub mage_familiar: String,
+    /// Facial expression: "" | "auto" | "calm" | "fierce" | "smug" | "sleepy"
+    pub mage_expression: String,
+    /// Hardware-reactive Awakened / Overdrive form (activates on Turbo / Gaming / high load)
+    pub mage_overdrive_enabled: bool,
+    pub mage_overdrive_headgear: String,
+    pub mage_overdrive_back_fx: String,
+    pub mage_overdrive_weapon: String,
+    pub mage_overdrive_face_mark: String,
+    pub mage_overdrive_eye_hex: String,
     /// Optional custom mode & vitals labels (empty = standard minimal labels)
     pub label_silent: String,
     pub label_balanced: String,
@@ -171,6 +182,14 @@ impl Default for CustomTheme {
             mage_eye_right_hex: String::new(),
             mage_cloak_hex: String::new(),
             mage_trim_hex: String::new(),
+            mage_familiar: String::new(),
+            mage_expression: String::new(),
+            mage_overdrive_enabled: false,
+            mage_overdrive_headgear: String::new(),
+            mage_overdrive_back_fx: String::new(),
+            mage_overdrive_weapon: String::new(),
+            mage_overdrive_face_mark: String::new(),
+            mage_overdrive_eye_hex: String::new(),
             label_silent: String::new(),
             label_balanced: String::new(),
             label_turbo: String::new(),

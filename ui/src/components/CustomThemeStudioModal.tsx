@@ -28,7 +28,9 @@ import type {
   CustomParticleKind,
   CustomTheme,
   MageBackFx,
+  MageExpression,
   MageFaceMark,
+  MageFamiliar,
   MageHairStyle,
   MageHeadgear,
   MageVariant,
@@ -739,6 +741,14 @@ export function CustomThemeStudioModal({
                     secondary={draft.secondary}
                     cloakHex={draft.mage_cloak_hex}
                     trimHex={draft.mage_trim_hex}
+                    familiar={draft.mage_familiar}
+                    expression={draft.mage_expression}
+                    overdriveEnabled={draft.mage_overdrive_enabled}
+                    overdriveHeadgear={draft.mage_overdrive_headgear}
+                    overdriveBackFx={draft.mage_overdrive_back_fx}
+                    overdriveWeapon={draft.mage_overdrive_weapon}
+                    overdriveFaceMark={draft.mage_overdrive_face_mark}
+                    overdriveEyeHex={draft.mage_overdrive_eye_hex}
                     size={64}
                   />
                 ) : emblemUrl ? (
@@ -1354,6 +1364,158 @@ export function CustomThemeStudioModal({
                         <option value="rune">Glowing Cheek Runes</option>
                       </select>
                     </div>
+                    <div>
+                      <div style={{ fontSize: 10.5, color: "var(--text-muted)", marginBottom: 3 }}>Floating Familiar</div>
+                      <select
+                        className="select-input"
+                        style={{ width: "100%", fontSize: 11 }}
+                        value={draft.mage_familiar ?? ""}
+                        onChange={(e) => setDraft((d) => ({ ...d, mage_familiar: e.target.value as MageFamiliar | "" }))}
+                      >
+                        <option value="">None</option>
+                        <option value="wisp">Arcane Wisp</option>
+                        <option value="dragon">Shadow Dragon</option>
+                        <option value="fox">Spirit Fox</option>
+                        <option value="drone">Cyber Holo-Drone</option>
+                        <option value="slime">Mana Slime</option>
+                      </select>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 10.5, color: "var(--text-muted)", marginBottom: 3 }}>Expression</div>
+                      <select
+                        className="select-input"
+                        style={{ width: "100%", fontSize: 11 }}
+                        value={draft.mage_expression ?? ""}
+                        onChange={(e) => setDraft((d) => ({ ...d, mage_expression: e.target.value as MageExpression | "" }))}
+                      >
+                        <option value="">Auto (Reacts to Load)</option>
+                        <option value="calm">Calm Smile</option>
+                        <option value="fierce">Fierce Battle Gaze</option>
+                        <option value="smug">Smug Smirk</option>
+                        <option value="sleepy">Sleepy (Idle Zzz)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* HARDWARE-REACTIVE AWAKENED / OVERDRIVE FORM */}
+                  <div
+                    style={{
+                      padding: "9px 10px",
+                      borderRadius: 10,
+                      border: `1px solid ${draft.mage_overdrive_enabled ? "var(--accent)" : "var(--border-subtle)"}`,
+                      background: draft.mage_overdrive_enabled
+                        ? "color-mix(in srgb, var(--accent) 8%, var(--bg-card))"
+                        : "var(--bg-card)",
+                      display: "grid",
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <div>
+                        <div style={{ fontSize: 11.5, fontWeight: 700 }}>Awakened Form (Turbo / Gaming)</div>
+                        <div style={{ fontSize: 10, color: "var(--text-muted)" }}>
+                          Auto-transforms the Mage with a shockwave when Turbo or high load kicks in
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className={`seg-btn ${draft.mage_overdrive_enabled ? "active" : ""}`}
+                        style={{ padding: "4px 10px", fontSize: 10.5, flexShrink: 0 }}
+                        onClick={() => {
+                          const next = !draft.mage_overdrive_enabled;
+                          setDraft((d) => ({ ...d, mage_overdrive_enabled: next }));
+                          if (next) setPreviewMood("overdrive");
+                        }}
+                      >
+                        {draft.mage_overdrive_enabled ? "Enabled" : "Off"}
+                      </button>
+                    </div>
+
+                    {draft.mage_overdrive_enabled && (
+                      <div className="grid-2" style={{ gap: 7 }}>
+                        <div>
+                          <div style={{ fontSize: 10, color: "var(--text-muted)", marginBottom: 2 }}>Awakened Headgear</div>
+                          <select
+                            className="select-input"
+                            style={{ width: "100%", fontSize: 10.5 }}
+                            value={draft.mage_overdrive_headgear ?? ""}
+                            onChange={(e) => setDraft((d) => ({ ...d, mage_overdrive_headgear: e.target.value as MageHeadgear | "" }))}
+                          >
+                            <option value="">Keep Base</option>
+                            <option value="horns">Devil Horns</option>
+                            <option value="horns-headband">Horns + Headband</option>
+                            <option value="crown">Royal Crown + Hat</option>
+                            <option value="visor">Cyber Visor + Hat</option>
+                            <option value="witch-hat">Witch Hat</option>
+                            <option value="hood">Cloak Hood</option>
+                          </select>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: 10, color: "var(--text-muted)", marginBottom: 2 }}>Awakened Back FX</div>
+                          <select
+                            className="select-input"
+                            style={{ width: "100%", fontSize: 10.5 }}
+                            value={draft.mage_overdrive_back_fx ?? ""}
+                            onChange={(e) => setDraft((d) => ({ ...d, mage_overdrive_back_fx: e.target.value as MageBackFx | "" }))}
+                          >
+                            <option value="">Keep Base</option>
+                            <option value="devil-wings">Devil Wings</option>
+                            <option value="halo">Celestial Halo</option>
+                            <option value="ribbons">Flowing Ribbons</option>
+                            <option value="none">None</option>
+                          </select>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: 10, color: "var(--text-muted)", marginBottom: 2 }}>Awakened Weapon</div>
+                          <select
+                            className="select-input"
+                            style={{ width: "100%", fontSize: 10.5 }}
+                            value={draft.mage_overdrive_weapon ?? ""}
+                            onChange={(e) => setDraft((d) => ({ ...d, mage_overdrive_weapon: e.target.value as MageWeapon | "" }))}
+                          >
+                            <option value="">Keep Base</option>
+                            <option value="greatsword">Anti-Magic Greatsword</option>
+                            <option value="katana">Glowing Katana</option>
+                            <option value="staff">Arcane Crystal Staff</option>
+                            <option value="orb">Levitating Energy Orb</option>
+                          </select>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: 10, color: "var(--text-muted)", marginBottom: 2 }}>Awakened Face Mark</div>
+                          <select
+                            className="select-input"
+                            style={{ width: "100%", fontSize: 10.5 }}
+                            value={draft.mage_overdrive_face_mark ?? ""}
+                            onChange={(e) => setDraft((d) => ({ ...d, mage_overdrive_face_mark: e.target.value as MageFaceMark | "" }))}
+                          >
+                            <option value="">Keep Base</option>
+                            <option value="anti-magic">Half-Face Dark Corruption</option>
+                            <option value="rune">Glowing Cheek Runes</option>
+                            <option value="scar">Eye Scar</option>
+                          </select>
+                        </div>
+                        <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                          <span style={{ fontSize: 10, color: "var(--text-muted)" }}>Awakened Glowing Eye Override</span>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            {draft.mage_overdrive_eye_hex && (
+                              <button
+                                type="button"
+                                style={{ background: "none", border: "none", color: "var(--accent)", fontSize: 10, cursor: "pointer", padding: 0 }}
+                                onClick={() => setDraft((d) => ({ ...d, mage_overdrive_eye_hex: "" }))}
+                              >
+                                Clear
+                              </button>
+                            )}
+                            <input
+                              type="color"
+                              value={/^#[0-9a-fA-F]{6}$/.test(draft.mage_overdrive_eye_hex || "") ? draft.mage_overdrive_eye_hex : "#FF1E3C"}
+                              onChange={(e) => setDraft((d) => ({ ...d, mage_overdrive_eye_hex: e.target.value.toUpperCase() }))}
+                              style={{ width: 42, height: 22, border: "none", background: "transparent", cursor: "pointer" }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Modular Mage Color Tokens (Hair, Cloak, Trim, Dual Eyes) */}

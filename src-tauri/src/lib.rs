@@ -546,6 +546,144 @@ struct ExportedThemeBundle {
     emblem_b64: Option<String>,
 }
 
+const COMMUNITY_THEME_RAW_PREFIX: &str =
+    "https://raw.githubusercontent.com/harsh121e3/spellbook-themes/main/";
+const COMMUNITY_THEME_INDEX_URL: &str =
+    "https://raw.githubusercontent.com/harsh121e3/spellbook-themes/main/index.json";
+const MAX_COMMUNITY_THEME_BYTES: usize = 12 * 1024 * 1024;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CommunityThemeEntry {
+    id: String,
+    name: String,
+    subtitle: String,
+    author: String,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    mode: String,
+    #[serde(default)]
+    accent: String,
+    #[serde(default)]
+    secondary: String,
+    #[serde(default)]
+    bg_base: String,
+    #[serde(default)]
+    bg_surface: String,
+    #[serde(default)]
+    familiar: String,
+    #[serde(default)]
+    has_overdrive: bool,
+    #[serde(default)]
+    size_kb: u32,
+    download_url: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct CommunityThemeIndex {
+    #[serde(default)]
+    themes: Vec<CommunityThemeEntry>,
+}
+
+fn is_trusted_community_theme_url(url: &str) -> bool {
+    let u = url.trim();
+    u.starts_with(COMMUNITY_THEME_RAW_PREFIX)
+        && u.ends_with(".spelltheme.json")
+        && !u.contains("..")
+        && !u.contains('\\')
+        && !u.chars().any(|c| c.is_whitespace())
+}
+
+fn safe_image_ext(ext: &str) -> Option<&'static str> {
+    match ext.trim().trim_start_matches('.').to_ascii_lowercase().as_str() {
+        "png" => Some("png"),
+        "jpg" | "jpeg" => Some("jpg"),
+        "webp" => Some("webp"),
+        "svg" => Some("svg"),
+        "gif" => Some("gif"),
+        _ => None,
+    }
+}
+
+/// Strips remote/unsafe CSS constructs (`@import`, remote `url(http...)` / `url(//...)` /
+/// `url(file:...)` / `url(javascript:...)`, legacy `expression(`, and `</style`) so imported
+/// community themes cannot phone home, exfiltrate pixels, or break out of the style tag.
+fn sanitize_community_css(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let bytes = css.as_bytes();
+    let lower = css.to_ascii_lowercase();
+    let lbytes = lower.as_bytes();
+    let n = bytes.len();
+    let mut i = 0usize;
+
+    while i < n {
+        if lower[i..].starts_with("</style") {
+            if let Some(end) = lower[i..].find('>') {
+                i += end + 1;
+            } else {
+                break;
+            }
+            continue;
+        }
+        if lower[i..].starts_with("@import") {
+            let mut j = i + 7;
+            while j < n && bytes[j] != b';' && bytes[j] != b'\n' {
+                j += 1;
+            }
+            if j < n && bytes[j] == b';' {
+                j += 1;
+            }
+            i = j;
+            continue;
+        }
+        if lower[i..].starts_with("expression(") {
+            let mut depth = 1i32;
+            let mut j = i + 11;
+            while j < n && depth > 0 {
+                if bytes[j] == b'(' {
+                    depth += 1;
+                } else if bytes[j] == b')' {
+                    depth -= 1;
+                }
+                j += 1;
+            }
+            i = j;
+            continue;
+        }
+        if lower[i..].starts_with("url(") {
+            if let Some(rel_close) = lower[i + 4..].find(')') {
+                let inner_raw = &lower[i + 4..i + 4 + rel_close];
+                let inner = inner_raw
+                    .trim()
+                    .trim_matches(|c| c == '"' || c == '\'')
+                    .trim();
+                let is_remote = inner.starts_with("http:")
+                    || inner.starts_with("https:")
+                    || inner.starts_with("//")
+                    || inner.starts_with("file:")
+                    || inner.starts_with("ftp:")
+                    || inner.starts_with("javascript:");
+                if is_remote {
+                    out.push_str("none");
+                    i = i + 4 + rel_close + 1;
+                    continue;
+                }
+            }
+        }
+        // Advance one UTF-8 character safely
+        if lbytes[i].is_ascii() {
+            out.push(bytes[i] as char);
+            i += 1;
+        } else if let Some(ch) = css[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out.trim().to_string()
+}
+
 #[tauri::command]
 async fn set_theme(
     app: AppHandle,
@@ -780,6 +918,7 @@ async fn import_custom_theme(
         let bundle: ExportedThemeBundle = serde_json::from_str(raw)
             .map_err(|e| format!("Invalid .spelltheme.json file: {e}"))?;
         let mut theme = bundle.theme;
+        theme.custom_css = sanitize_community_css(&theme.custom_css);
         let ts = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -788,21 +927,25 @@ async fn import_custom_theme(
         let dir = theme_assets_dir(&theme.id);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         if let (Some(ext), Some(b64)) = (bundle.wallpaper_ext, bundle.wallpaper_b64) {
-            if let Some(bytes) = b64_decode(&b64) {
-                let fname = format!("wallpaper-{ts}.{ext}");
+            if let (Some(clean_ext), Some(bytes)) = (safe_image_ext(&ext), b64_decode(&b64)) {
+                let fname = format!("wallpaper-{ts}.{clean_ext}");
                 if std::fs::write(dir.join(&fname), bytes).is_ok() {
                     theme.wallpaper_file = Some(fname);
                 }
+            } else {
+                theme.wallpaper_file = None;
             }
         } else {
             theme.wallpaper_file = None;
         }
         if let (Some(ext), Some(b64)) = (bundle.emblem_ext, bundle.emblem_b64) {
-            if let Some(bytes) = b64_decode(&b64) {
-                let fname = format!("emblem-{ts}.{ext}");
+            if let (Some(clean_ext), Some(bytes)) = (safe_image_ext(&ext), b64_decode(&b64)) {
+                let fname = format!("emblem-{ts}.{clean_ext}");
                 if std::fs::write(dir.join(&fname), bytes).is_ok() {
                     theme.emblem_file = Some(fname);
                 }
+            } else {
+                theme.emblem_file = None;
             }
         } else {
             theme.emblem_file = None;
@@ -816,6 +959,132 @@ async fn import_custom_theme(
         let _ = app.emit("config-changed", cfg);
     }
     Ok(res)
+}
+
+#[tauri::command]
+async fn fetch_community_themes() -> Result<Vec<CommunityThemeEntry>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let out = std::process::Command::new("curl.exe")
+            .args([
+                "-fsSL",
+                "--max-time",
+                "20",
+                "-A",
+                "Spellbook-Gallery/1.1",
+                COMMUNITY_THEME_INDEX_URL,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("Failed running curl.exe: {e}"))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(format!("Could not reach Community Theme Gallery: {err}"));
+        }
+        let raw = String::from_utf8_lossy(&out.stdout);
+        let raw = raw.trim_start_matches('\u{feff}');
+        let index: CommunityThemeIndex = serde_json::from_str(raw)
+            .map_err(|e| format!("Invalid theme registry JSON: {e}"))?;
+        Ok(index
+            .themes
+            .into_iter()
+            .filter(|t| is_trusted_community_theme_url(&t.download_url))
+            .collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn install_community_theme(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    download_url: String,
+) -> Result<SpellbookConfig, String> {
+    if !is_trusted_community_theme_url(&download_url) {
+        return Err("Refused install: URL is not in the official Spellbook community theme registry.".to_string());
+    }
+    let b = state.backend.clone();
+    let url = download_url.trim().to_string();
+    let cfg = tauri::async_runtime::spawn_blocking(move || {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let out = std::process::Command::new("curl.exe")
+            .args([
+                "-fsSL",
+                "--max-time",
+                "45",
+                "--max-filesize",
+                "12582912",
+                "-A",
+                "Spellbook-Gallery/1.1",
+                &url,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("Failed running curl.exe: {e}"))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(format!("Failed downloading community theme: {err}"));
+        }
+        if out.stdout.len() > MAX_COMMUNITY_THEME_BYTES {
+            return Err("Community theme exceeds the 12 MB safety limit.".to_string());
+        }
+        let raw = String::from_utf8(out.stdout)
+            .map_err(|_| "Community theme file is not valid UTF-8.".to_string())?;
+        let raw = raw.trim_start_matches('\u{feff}');
+        let bundle: ExportedThemeBundle = serde_json::from_str(raw)
+            .map_err(|e| format!("Invalid community .spelltheme.json bundle: {e}"))?;
+        let mut theme = bundle.theme;
+        theme.custom_css = sanitize_community_css(&theme.custom_css);
+
+        let slug = sanitize_slug(if theme.id.trim().is_empty() {
+            &theme.name
+        } else {
+            theme.id.trim_start_matches("community-")
+        })
+        .to_ascii_lowercase();
+        theme.id = format!("community-{slug}");
+
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(1);
+        let dir = theme_assets_dir(&theme.id);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+
+        if let (Some(ext), Some(b64)) = (bundle.wallpaper_ext, bundle.wallpaper_b64) {
+            if let (Some(clean_ext), Some(bytes)) = (safe_image_ext(&ext), b64_decode(&b64)) {
+                let fname = format!("wallpaper-{ts}.{clean_ext}");
+                if std::fs::write(dir.join(&fname), bytes).is_ok() {
+                    theme.wallpaper_file = Some(fname);
+                }
+            } else {
+                theme.wallpaper_file = None;
+            }
+        } else {
+            theme.wallpaper_file = None;
+        }
+        if let (Some(ext), Some(b64)) = (bundle.emblem_ext, bundle.emblem_b64) {
+            if let (Some(clean_ext), Some(bytes)) = (safe_image_ext(&ext), b64_decode(&b64)) {
+                let fname = format!("emblem-{ts}.{clean_ext}");
+                if std::fs::write(dir.join(&fname), bytes).is_ok() {
+                    theme.emblem_file = Some(fname);
+                }
+            } else {
+                theme.emblem_file = None;
+            }
+        } else {
+            theme.emblem_file = None;
+        }
+
+        Ok::<SpellbookConfig, String>(b.save_custom_theme(theme, true))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let _ = app.emit("config-changed", &cfg);
+    Ok(cfg)
 }
 
 #[tauri::command]
@@ -3021,6 +3290,8 @@ pub fn run(start_minimized: bool) {
             clear_theme_asset,
             export_custom_theme,
             import_custom_theme,
+            fetch_community_themes,
+            install_community_theme,
             set_performance_mode,
             update_power_profile,
             set_fan_curve,
@@ -3077,4 +3348,50 @@ pub fn run(start_minimized: bool) {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Spellbook");
+}
+
+#[cfg(test)]
+mod community_theme_tests {
+    use super::*;
+
+    #[test]
+    fn validates_only_official_raw_theme_urls() {
+        assert!(is_trusted_community_theme_url(
+            "https://raw.githubusercontent.com/harsh121e3/spellbook-themes/main/themes/crimson-devil-union.spelltheme.json"
+        ));
+        assert!(!is_trusted_community_theme_url(
+            "https://evil.example/themes/fake.spelltheme.json"
+        ));
+        assert!(!is_trusted_community_theme_url(
+            "https://raw.githubusercontent.com/harsh121e3/spellbook-themes/main/themes/../../evil.spelltheme.json"
+        ));
+        assert!(!is_trusted_community_theme_url(
+            "https://raw.githubusercontent.com/harsh121e3/spellbook-themes/main/themes/script.exe"
+        ));
+    }
+
+    #[test]
+    fn sanitizes_remote_css_and_keeps_safe_rules() {
+        let raw = r#"
+            @import url("https://tracker.example/x.css");
+            .topbar { border-bottom: 1px solid #EF233C; background-image: url("https://evil.example/pixel.png"); }
+            .card { background: url(//cdn.evil/img.png); width: expression(alert(1)); }
+            </style><script>alert(1)</script>
+        "#;
+        let clean = sanitize_community_css(raw);
+        assert!(!clean.to_ascii_lowercase().contains("@import"));
+        assert!(!clean.to_ascii_lowercase().contains("https://"));
+        assert!(!clean.to_ascii_lowercase().contains("//cdn.evil"));
+        assert!(!clean.to_ascii_lowercase().contains("expression("));
+        assert!(!clean.to_ascii_lowercase().contains("</style"));
+        assert!(clean.contains("border-bottom: 1px solid #EF233C;"));
+    }
+
+    #[test]
+    fn validates_safe_image_extensions() {
+        assert_eq!(safe_image_ext("PNG"), Some("png"));
+        assert_eq!(safe_image_ext(".svg"), Some("svg"));
+        assert_eq!(safe_image_ext("../../evil.exe"), None);
+        assert_eq!(safe_image_ext("html"), None);
+    }
 }

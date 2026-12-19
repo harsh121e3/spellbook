@@ -2515,3 +2515,61 @@ input[type="range"] {
     transform: translate(192px, 121px) rotate(18deg);
   }
 }
+
+.mage-familiar-bob {
+  animation: mageFamiliarOrbit 3.6s ease-in-out infinite;
+}
+
+.mage-mood-overdrive .mage-familiar-bob {
+  animation-duration: 1.9s;
+}
+
+@keyframes mageFamiliarOrbit {
+  0%, 100% {
+    transform: translate(44px, 56px) rotate(-4deg);
+  }
+  50% {
+    transform: translate(42px, 46px) rotate(5deg);
+  }
+}
+
+.mage-awaken-ring {
+  transform-origin: 120px 120px;
+  animation: mageAwakenBurst 0.82s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes mageAwakenBurst {
+  0% {
+    transform: scale(0.45) rotate(0deg);
+    opacity: 1;
+  }
+  55% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.95) rotate(28deg);
+    opacity: 0;
+  }
+}
+
+.mage-sleepy-z-1 {
+  animation: mageSleepyFloat 2.8s ease-out infinite;
+}
+
+.mage-sleepy-z-2 {
+  animation: mageSleepyFloat 2.8s ease-out 1.2s infinite;
+}
+
+@keyframes mageSleepyFloat {
+  0% {
+    transform: translate(0px, 4px) scale(0.75);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate(8px, -18px) scale(1.15);
+    opacity: 0;
+  }
+}

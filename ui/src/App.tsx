@@ -11,6 +11,7 @@ import {
   Flame,
   FolderOpen,
   Gamepad2,
+  Globe,
   HardDrive,
   Home,
   Keyboard,
@@ -27,6 +28,7 @@ import {
   Power,
   RefreshCw,
   RotateCcw,
+  Search,
   Server,
   Settings,
   ShieldCheck,
@@ -71,6 +73,7 @@ import type {
   AsusUpdatesReport,
   AuraMode,
   AuraSpeed,
+  CommunityThemeEntry,
   CpuBoostMode,
   CustomTheme,
   FanCurve,
@@ -292,6 +295,13 @@ export function App() {
   const [appUpdateChecking, setAppUpdateChecking] = useState(false);
   const [appUpdateInstalling, setAppUpdateInstalling] = useState(false);
   const [appUpdateMsg, setAppUpdateMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [galleryThemes, setGalleryThemes] = useState<CommunityThemeEntry[]>([]);
+  const [galleryLoading, setGalleryLoading] = useState(false);
+  const [galleryError, setGalleryError] = useState<string | null>(null);
+  const [galleryQuery, setGalleryQuery] = useState("");
+  const [galleryTag, setGalleryTag] = useState<string>("all");
+  const [galleryInstallingId, setGalleryInstallingId] = useState<string | null>(null);
   const configRef = useRef<SpellbookConfig | null>(null);
   configRef.current = config;
 
@@ -5710,6 +5720,29 @@ export function App() {
                       </button>
                       <button
                         type="button"
+                        className={`seg-btn ${galleryOpen ? "active" : ""}`}
+                        style={{ padding: "6px 11px", fontSize: 11.5 }}
+                        onClick={async () => {
+                          const next = !galleryOpen;
+                          setGalleryOpen(next);
+                          if (next && galleryThemes.length === 0 && !galleryLoading) {
+                            setGalleryLoading(true);
+                            setGalleryError(null);
+                            try {
+                              setGalleryThemes(await api.fetchCommunityThemes());
+                            } catch (err) {
+                              setGalleryError(String(err));
+                            } finally {
+                              setGalleryLoading(false);
+                            }
+                          }
+                        }}
+                      >
+                        <Globe size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                        Community Gallery
+                      </button>
+                      <button
+                        type="button"
                         className="seg-btn"
                         style={{ padding: "6px 11px", fontSize: 11.5 }}
                         onClick={async () => {
@@ -5915,6 +5948,242 @@ export function App() {
                     </div>
                   )}
                 </div>
+
+                {/* IN-APP COMMUNITY THEME GALLERY (POWERED BY harsh121e3/spellbook-themes) */}
+                {galleryOpen && (() => {
+                  const allTags = Array.from(
+                    new Set(galleryThemes.flatMap((t) => t.tags || [])),
+                  ).slice(0, 10);
+                  const q = galleryQuery.trim().toLowerCase();
+                  const filtered = galleryThemes.filter((t) => {
+                    const matchTag = galleryTag === "all" || (t.tags || []).includes(galleryTag);
+                    const matchQ =
+                      !q ||
+                      t.name.toLowerCase().includes(q) ||
+                      t.subtitle.toLowerCase().includes(q) ||
+                      t.author.toLowerCase().includes(q) ||
+                      (t.tags || []).some((tg) => tg.toLowerCase().includes(q));
+                    return matchTag && matchQ;
+                  });
+                  return (
+                    <div className="card" style={{ borderColor: "color-mix(in srgb, var(--accent) 36%, var(--border-subtle))" }}>
+                      <div
+                        className="card-title"
+                        style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}
+                      >
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                          <Globe size={15} style={{ color: "var(--accent)" }} />
+                          Community Theme Gallery ({galleryThemes.length})
+                        </span>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className="seg-btn"
+                            style={{ padding: "5px 10px", fontSize: 11 }}
+                            disabled={galleryLoading}
+                            onClick={async () => {
+                              setGalleryLoading(true);
+                              setGalleryError(null);
+                              try {
+                                setGalleryThemes(await api.fetchCommunityThemes());
+                              } catch (err) {
+                                setGalleryError(String(err));
+                              } finally {
+                                setGalleryLoading(false);
+                              }
+                            }}
+                          >
+                            <RefreshCw size={11} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                            {galleryLoading ? "Refreshing…" : "Refresh"}
+                          </button>
+                          <button
+                            type="button"
+                            className="seg-btn"
+                            style={{ padding: "5px 10px", fontSize: 11 }}
+                            onClick={() => void api.openReleasePage("https://github.com/harsh121e3/spellbook-themes")}
+                          >
+                            <Upload size={11} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                            Submit Theme on GitHub
+                          </button>
+                        </div>
+                      </div>
+
+                      <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginBottom: 10 }}>
+                        1-click install community-crafted `.spelltheme.json` themes with Awakened Code Mages &amp; Familiars. External CSS URLs and `@import` rules are automatically stripped for safety.
+                      </div>
+
+                      {/* Search & Tag Filters */}
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
+                        <div style={{ position: "relative", flex: "1 1 200px", maxWidth: 280 }}>
+                          <Search
+                            size={12}
+                            style={{
+                              position: "absolute",
+                              left: 9,
+                              top: "50%",
+                              transform: "translateY(-50%)",
+                              color: "var(--text-muted)",
+                              pointerEvents: "none",
+                            }}
+                          />
+                          <input
+                            className="text-input"
+                            style={{ width: "100%", paddingLeft: 28, fontSize: 11.5 }}
+                            placeholder="Search themes, authors, tags…"
+                            value={galleryQuery}
+                            onChange={(e) => setGalleryQuery(e.target.value)}
+                          />
+                        </div>
+                        <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className={`seg-btn ${galleryTag === "all" ? "active" : ""}`}
+                            style={{ padding: "3px 9px", fontSize: 10.5 }}
+                            onClick={() => setGalleryTag("all")}
+                          >
+                            All
+                          </button>
+                          {allTags.map((tg) => (
+                            <button
+                              key={tg}
+                              type="button"
+                              className={`seg-btn ${galleryTag === tg ? "active" : ""}`}
+                              style={{ padding: "3px 9px", fontSize: 10.5, textTransform: "capitalize" }}
+                              onClick={() => setGalleryTag(tg)}
+                            >
+                              {tg}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {galleryError && (
+                        <div style={{ fontSize: 11.5, color: "#FF7D75", marginBottom: 10 }}>
+                          {galleryError}
+                        </div>
+                      )}
+
+                      {galleryLoading && galleryThemes.length === 0 ? (
+                        <div style={{ padding: "18px 12px", textAlign: "center", fontSize: 12, color: "var(--text-muted)" }}>
+                          Loading community themes from GitHub…
+                        </div>
+                      ) : filtered.length === 0 ? (
+                        <div style={{ padding: "16px 12px", textAlign: "center", fontSize: 12, color: "var(--text-muted)" }}>
+                          No community themes matched your filter.
+                        </div>
+                      ) : (
+                        <div className="theme-grid-spacious" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(225px, 1fr))" }}>
+                          {filtered.map((entry) => {
+                            const expectedId = `community-${entry.id}`;
+                            const isInstalled = customThemes.some((c) => c.id === expectedId);
+                            const isActive = config.theme === expectedId;
+                            const busy = galleryInstallingId === entry.id;
+                            return (
+                              <div
+                                key={entry.id}
+                                className={`theme-card ${isActive ? "active" : ""}`}
+                                style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}
+                              >
+                                <div>
+                                  <div
+                                    className="theme-swatch"
+                                    style={{
+                                      height: 66,
+                                      background: `linear-gradient(135deg, ${entry.bg_base || "#0B0E14"} 0%, ${entry.bg_surface || "#141924"} 54%, ${(entry.accent || "#6EA8FF")}66 100%)`,
+                                      position: "relative",
+                                    }}
+                                  >
+                                    <div style={{ position: "absolute", top: 6, left: 7, display: "flex", gap: 4, flexWrap: "wrap" }}>
+                                      {entry.has_overdrive && (
+                                        <span
+                                          style={{
+                                            fontSize: 9,
+                                            fontWeight: 800,
+                                            padding: "2px 6px",
+                                            borderRadius: 999,
+                                            background: entry.accent || "var(--accent)",
+                                            color: "#090C12",
+                                            letterSpacing: "0.04em",
+                                          }}
+                                        >
+                                          AWAKENED
+                                        </span>
+                                      )}
+                                      {entry.familiar && entry.familiar !== "none" && (
+                                        <span
+                                          style={{
+                                            fontSize: 9,
+                                            fontWeight: 700,
+                                            padding: "2px 6px",
+                                            borderRadius: 999,
+                                            background: "rgba(0,0,0,0.58)",
+                                            color: "#FFF",
+                                            textTransform: "uppercase",
+                                          }}
+                                        >
+                                          {entry.familiar}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="theme-dots">
+                                      <span className="theme-dot" style={{ background: entry.accent || "#6EA8FF" }} />
+                                      <span className="theme-dot" style={{ background: entry.secondary || "#5EEAD4" }} />
+                                    </div>
+                                  </div>
+                                  <div style={{ fontSize: 13.5, fontWeight: 700 }}>{entry.name}</div>
+                                  <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2, lineHeight: 1.35 }}>
+                                    {entry.subtitle}
+                                  </div>
+                                  <div style={{ fontSize: 10, color: "var(--text-muted)", marginTop: 5 }}>
+                                    by @{entry.author} · {entry.size_kb || 2} KB
+                                  </div>
+                                </div>
+
+                                <div style={{ display: "flex", gap: 6, marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--border-subtle)" }}>
+                                  <button
+                                    type="button"
+                                    className={`seg-btn ${isActive ? "" : "active"}`}
+                                    style={{ flex: 1, padding: "5px 9px", fontSize: 11 }}
+                                    disabled={busy || galleryInstallingId !== null}
+                                    onClick={async () => {
+                                      setGalleryInstallingId(entry.id);
+                                      setThemeStudioMsg(null);
+                                      try {
+                                        const updated = await api.installCommunityTheme(entry.download_url);
+                                        setConfig(updated);
+                                        applyThemeToDocument(
+                                          updated.theme,
+                                          updated.custom_accent_hex,
+                                          caps.windows_accent_hex,
+                                          surfaceAppearanceRef.current,
+                                          updated.custom_themes,
+                                        );
+                                        setThemeStudioMsg(`Installed and applied "${entry.name}" from Community Gallery!`);
+                                      } catch (err) {
+                                        setThemeStudioMsg(String(err));
+                                      } finally {
+                                        setGalleryInstallingId(null);
+                                      }
+                                    }}
+                                  >
+                                    <Download size={11} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                                    {busy
+                                      ? "Installing…"
+                                      : isActive
+                                        ? "Active ✓"
+                                        : isInstalled
+                                          ? "Update & Apply"
+                                          : "Install & Apply"}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* OPTIONAL STARTUP VIDEO MODAL (ONLY IF USER CHOOSES TO ATTACH ONE) */}
                 {introStudioOpen && (() => {

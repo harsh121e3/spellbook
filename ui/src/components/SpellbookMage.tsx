@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type {
   MageBackFx,
+  MageExpression,
   MageFaceMark,
+  MageFamiliar,
   MageHairStyle,
   MageHeadgear,
   MageVariant,
@@ -22,6 +24,14 @@ export interface MageAppearance {
   eyeRightHex?: string;
   cloakHex?: string;
   trimHex?: string;
+  familiar?: MageFamiliar | "";
+  expression?: MageExpression | "";
+  overdriveEnabled?: boolean;
+  overdriveHeadgear?: MageHeadgear | "";
+  overdriveBackFx?: MageBackFx | "";
+  overdriveWeapon?: MageWeapon | "";
+  overdriveFaceMark?: MageFaceMark | "";
+  overdriveEyeHex?: string;
 }
 
 interface SpellbookMageProps extends MageAppearance {
@@ -61,6 +71,14 @@ export function SpellbookMage({
   eyeRightHex,
   cloakHex,
   trimHex,
+  familiar,
+  expression,
+  overdriveEnabled = false,
+  overdriveHeadgear,
+  overdriveBackFx,
+  overdriveWeapon,
+  overdriveFaceMark,
+  overdriveEyeHex,
   mood = "idle",
   accent,
   secondary,
@@ -69,13 +87,29 @@ export function SpellbookMage({
   onCast,
 }: SpellbookMageProps) {
   const [casting, setCasting] = useState(false);
+  const [awakeningBurst, setAwakeningBurst] = useState(false);
   const [eyeOffset, setEyeOffset] = useState({ x: 0, y: 0 });
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const prevAwakenedRef = useRef(false);
 
-  // Resolve modular defaults cleanly from base `variant` when tokens are left blank
+  const isOverdrive = mood === "overdrive";
+  const isCharging = mood === "charging";
+  const isAwakened = isOverdrive && Boolean(overdriveEnabled);
+
+  useEffect(() => {
+    if (isAwakened && !prevAwakenedRef.current) {
+      setAwakeningBurst(true);
+      const t = window.setTimeout(() => setAwakeningBurst(false), 820);
+      prevAwakenedRef.current = true;
+      return () => window.clearTimeout(t);
+    }
+    prevAwakenedRef.current = isAwakened;
+  }, [isAwakened]);
+
+  // Resolve modular defaults cleanly from base `variant`, then apply Awakened / Overdrive overrides
   const resolvedHair: MageHairStyle =
     (hairStyle as MageHairStyle) || (variant === "hooded" ? "hood" : "long");
-  const resolvedHeadgear: MageHeadgear =
+  const baseHeadgear: MageHeadgear =
     (headgear as MageHeadgear) ||
     (variant === "hooded"
       ? "hood"
@@ -84,32 +118,55 @@ export function SpellbookMage({
         : variant === "cyber"
           ? "visor"
           : "witch-hat");
-  const resolvedBack: MageBackFx =
+  const baseBack: MageBackFx =
     (backFx as MageBackFx) || (variant === "royal" ? "halo" : "ribbons");
-  const resolvedWeapon: MageWeapon = (weapon as MageWeapon) || "staff";
-  const resolvedMark: MageFaceMark = (faceMark as MageFaceMark) || "none";
+  const baseWeapon: MageWeapon = (weapon as MageWeapon) || "staff";
+  const baseMark: MageFaceMark = (faceMark as MageFaceMark) || "none";
+
+  const resolvedHeadgear: MageHeadgear =
+    isAwakened && overdriveHeadgear ? (overdriveHeadgear as MageHeadgear) : baseHeadgear;
+  const resolvedBack: MageBackFx =
+    isAwakened && overdriveBackFx ? (overdriveBackFx as MageBackFx) : baseBack;
+  const resolvedWeapon: MageWeapon =
+    isAwakened && overdriveWeapon ? (overdriveWeapon as MageWeapon) : baseWeapon;
+  const resolvedMark: MageFaceMark =
+    isAwakened && overdriveFaceMark ? (overdriveFaceMark as MageFaceMark) : baseMark;
+  const resolvedFamiliar: MageFamiliar = (familiar as MageFamiliar) || "none";
 
   const primaryCol = accent || "var(--accent)";
   const secondCol = secondary || "var(--accent-2)";
   const trimCol = isHex(trimHex) ? trimHex.trim() : secondCol;
   const robeBase = isHex(cloakHex) ? cloakHex.trim() : "#1C1632";
-  const isOverdrive = mood === "overdrive";
-  const isCharging = mood === "charging";
   const isHooded = resolvedHair === "hood" || resolvedHeadgear === "hood";
   const isDarkMark = resolvedMark === "anti-magic";
 
-  const leftEyeCol = isHex(eyeLeftHex)
-    ? eyeLeftHex.trim()
-    : isOverdrive
-      ? secondCol
-      : primaryCol;
-  const rightEyeCol = isOverdrive && isDarkMark
-    ? leftEyeCol
-    : isHex(eyeRightHex)
-      ? eyeRightHex.trim()
+  const resolvedExpr: "calm" | "fierce" | "smug" | "sleepy" =
+    expression === "calm" || expression === "fierce" || expression === "smug" || expression === "sleepy"
+      ? expression
+      : isOverdrive || isDarkMark
+        ? "fierce"
+        : "calm";
+  const isSleepy = resolvedExpr === "sleepy" && !casting && !isOverdrive;
+  const isFierce = resolvedExpr === "fierce" || isAwakened;
+  const isSmug = resolvedExpr === "smug" && !isAwakened;
+
+  const awakenedEye = isAwakened && isHex(overdriveEyeHex) ? overdriveEyeHex.trim() : null;
+  const leftEyeCol = awakenedEye
+    ? awakenedEye
+    : isHex(eyeLeftHex)
+      ? eyeLeftHex.trim()
       : isOverdrive
         ? secondCol
         : primaryCol;
+  const rightEyeCol = awakenedEye
+    ? awakenedEye
+    : isOverdrive && isDarkMark
+      ? leftEyeCol
+      : isHex(eyeRightHex)
+        ? eyeRightHex.trim()
+        : isOverdrive
+          ? secondCol
+          : primaryCol;
 
   const hairTop = isHex(hairHex) ? shiftHexLight(hairHex, 24) : "#F5F3FF";
   const hairMid = isHex(hairHex) ? hairHex.trim() : "#D9D2F6";
@@ -227,11 +284,87 @@ export function SpellbookMage({
       {/* 1. AMBIENT BREATHING AURA */}
       <circle cx="120" cy="124" r="88" fill={`url(#${uid}-aura)`} className="mage-aura-breathe" />
 
-      {/* 2. CLICK-TO-CAST DOUBLE SHOCKWAVES */}
-      {casting && (
+      {/* 2. CLICK-TO-CAST & AWAKENING TRANSFORMATION SHOCKWAVES */}
+      {(casting || awakeningBurst) && (
         <g>
-          <circle cx="120" cy="120" r="56" fill="none" stroke={secondCol} strokeWidth="2.4" className="mage-cast-shockwave" />
-          <polygon points="120,62 170,120 120,178 70,120" fill="none" stroke={primaryCol} strokeWidth="1.6" className="mage-cast-shockwave" />
+          <circle
+            cx="120"
+            cy="120"
+            r={awakeningBurst ? "60" : "56"}
+            fill="none"
+            stroke={awakeningBurst ? primaryCol : secondCol}
+            strokeWidth={awakeningBurst ? "3" : "2.4"}
+            className={awakeningBurst ? "mage-awaken-ring" : "mage-cast-shockwave"}
+            filter={awakeningBurst ? `url(#${uid}-glow)` : undefined}
+          />
+          <polygon
+            points="120,56 174,120 120,184 66,120"
+            fill="none"
+            stroke={awakeningBurst ? secondCol : primaryCol}
+            strokeWidth={awakeningBurst ? "2.1" : "1.6"}
+            className={awakeningBurst ? "mage-awaken-ring" : "mage-cast-shockwave"}
+          />
+        </g>
+      )}
+
+      {/* 2B. FLOATING SIDEKICK FAMILIAR (UPPER-LEFT ORBIT) */}
+      {resolvedFamiliar !== "none" && (
+        <g className="mage-familiar-bob" filter={`url(#${uid}-glow)`}>
+          {resolvedFamiliar === "wisp" && (
+            <g>
+              <circle cx="0" cy="0" r="14" fill={primaryCol} fillOpacity={isOverdrive ? "0.34" : "0.2"} />
+              <path d="M0,-14 C9,-6 11,6 0,12 C-11,6 -9,-6 0,-14 Z" fill={`url(#${uid}-crystal)`} stroke="#FFFFFF" strokeOpacity="0.65" strokeWidth="1" />
+              <circle cx="-3" cy="1" r="1.4" fill="#0D0818" />
+              <circle cx="3" cy="1" r="1.4" fill="#0D0818" />
+              <circle cx="11" cy="-9" r="2" fill={secondCol} />
+            </g>
+          )}
+          {resolvedFamiliar === "dragon" && (
+            <g>
+              {/* Mini shadow dragon with wings, horns & glowing eye */}
+              <path d="M-4,1 C-14,-8 -18,-10 -22,-3 C-16,-1 -14,3 -9,5 Z" fill="#0A070D" stroke={primaryCol} strokeWidth="1.2" />
+              <path d="M4,1 C14,-8 18,-10 22,-3 C16,-1 14,3 9,5 Z" fill="#0A070D" stroke={primaryCol} strokeWidth="1.2" />
+              <path d="M2,8 C10,12 15,8 17,3 C13,7 9,7 4,5 Z" fill="#0A070D" stroke={primaryCol} strokeWidth="1" />
+              <ellipse cx="0" cy="2" rx="8.5" ry="7" fill="#0D0912" stroke={primaryCol} strokeWidth="1.5" />
+              <path d="M-5,-4 L-8,-12 L-2,-6 M5,-4 L8,-12 L2,-6" fill="#0A070D" stroke={primaryCol} strokeWidth="1.2" />
+              <ellipse cx="-3" cy="1.5" rx="1.6" ry="2" fill={isOverdrive ? "#FF3B5C" : primaryCol} />
+              <ellipse cx="3" cy="1.5" rx="1.6" ry="2" fill={isOverdrive ? "#FF3B5C" : primaryCol} />
+            </g>
+          )}
+          {resolvedFamiliar === "fox" && (
+            <g>
+              {/* Luminous spirit fox with kitsune tail */}
+              <path d="M5,5 C18,5 21,-8 12,-13 C14,-5 12,-1 5,1 Z" fill="#F8FAFC" stroke={secondCol} strokeWidth="1.2" />
+              <path d="M-6,-3 L-9,-13 L-1,-7 Z M6,-3 L9,-13 L1,-7 Z" fill="#F8FAFC" stroke={primaryCol} strokeWidth="1.2" />
+              <ellipse cx="0" cy="2" rx="9" ry="7.2" fill="#FFFDF9" stroke={primaryCol} strokeWidth="1.3" />
+              <polygon points="0,-3 2,0 0,3 -2,0" fill={primaryCol} />
+              <path d="M-5.5,2.5 Q-3.5,0.5 -1.5,2.5 M1.5,2.5 Q3.5,0.5 5.5,2.5" fill="none" stroke="#1E1432" strokeWidth="1.4" strokeLinecap="round" />
+            </g>
+          )}
+          {resolvedFamiliar === "drone" && (
+            <g>
+              {/* Tactical cyber holo-drone */}
+              <line x1="-5" y1="-8" x2="-8" y2="-15" stroke={secondCol} strokeWidth="1.3" />
+              <circle cx="-8" cy="-15" r="1.8" fill={secondCol} />
+              <line x1="5" y1="-8" x2="8" y2="-15" stroke={primaryCol} strokeWidth="1.3" />
+              <circle cx="8" cy="-15" r="1.8" fill={primaryCol} />
+              <polygon points="-14,-1 -9,-4 -9,4 -14,2" fill="#131926" stroke={secondCol} strokeWidth="1" />
+              <polygon points="14,-1 9,-4 9,4 14,2" fill="#131926" stroke={secondCol} strokeWidth="1" />
+              <polygon points="0,-9 9,-4 9,5 0,10 -9,5 -9,-4" fill="#111622" stroke={secondCol} strokeWidth="1.4" />
+              <circle cx="0" cy="0.5" r="4.2" fill={isOverdrive ? "#FF3B5C" : primaryCol} />
+              <circle cx="-1.2" cy="-0.8" r="1.4" fill="#FFFFFF" />
+            </g>
+          )}
+          {resolvedFamiliar === "slime" && (
+            <g>
+              {/* Bouncy translucent mana slime */}
+              <path d="M-11,6 C-12,-4 -6,-12 0,-12 C6,-12 12,-4 11,6 C9,10 -9,10 -11,6 Z" fill={`url(#${uid}-crystal)`} fillOpacity="0.88" stroke="#FFFFFF" strokeOpacity="0.65" strokeWidth="1.2" />
+              <path d="M-6,-5 Q-3,-9 1,-8" fill="none" stroke="#FFFFFF" strokeOpacity="0.75" strokeWidth="1.5" strokeLinecap="round" />
+              <circle cx="-3.8" cy="1.5" r="1.5" fill="#140E24" />
+              <circle cx="3.8" cy="1.5" r="1.5" fill="#140E24" />
+              <path d={isOverdrive ? "M-2.5,5 Q0,3.5 2.5,5" : "M-2.5,4.2 Q0,6.2 2.5,4.2"} fill="none" stroke="#140E24" strokeWidth="1.2" strokeLinecap="round" />
+            </g>
+          )}
         </g>
       )}
 
@@ -397,44 +530,84 @@ export function SpellbookMage({
               <path d="M101,106 Q107,100 113,106" fill="none" stroke="#221738" strokeWidth="2.5" strokeLinecap="round" />
             ) : (
               <>
-                <ellipse cx="107" cy="104.5" rx="6.5" ry={isDarkMark ? "5.4" : "7.2"} fill={isDarkMark ? "#18060B" : "#FFFFFF"} opacity={isHooded ? "0.12" : "0.96"} />
+                <ellipse cx="107" cy="104.5" rx="6.5" ry={isSleepy ? "3.8" : isDarkMark ? "5.4" : "7.2"} fill={isDarkMark ? "#18060B" : "#FFFFFF"} opacity={isHooded ? "0.12" : "0.96"} />
                 <g transform={`translate(${eyeOffset.x.toFixed(2)}, ${eyeOffset.y.toFixed(2)})`}>
-                  <ellipse cx="107" cy="105" rx="4.9" ry={isDarkMark ? "4.6" : "6"} fill={leftEyeCol} filter={isDarkMark || isOverdrive ? `url(#${uid}-glow)` : undefined} />
-                  <ellipse cx="107" cy="105.4" rx={isDarkMark ? "1.4" : "2.2"} ry="3.2" fill="#0D0818" />
+                  <ellipse cx="107" cy="105" rx="4.9" ry={isSleepy ? "3.2" : isDarkMark ? "4.6" : "6"} fill={leftEyeCol} filter={isDarkMark || isOverdrive ? `url(#${uid}-glow)` : undefined} />
+                  <ellipse cx="107" cy="105.4" rx={isDarkMark ? "1.4" : "2.2"} ry={isSleepy ? "2" : "3.2"} fill="#0D0818" />
                   <circle cx="105.2" cy="102.6" r="1.7" fill="#FFFFFF" />
                 </g>
-                <path d="M99,101.5 Q107,95.5 114.5,101" fill="none" stroke="#18112B" strokeWidth="2.4" strokeLinecap="round" />
-                {isDarkMark && <path d="M98,104 L85,100" stroke={leftEyeCol} strokeWidth="2" strokeLinecap="round" filter={`url(#${uid}-glow)`} />}
+                {isSleepy && <path d="M99.5,103.5 H114.5" stroke="#18112B" strokeWidth="2.2" strokeLinecap="round" />}
+                <path d={isSleepy ? "M99.5,102.5 Q107,100.5 114.5,102.5" : "M99,101.5 Q107,95.5 114.5,101"} fill="none" stroke="#18112B" strokeWidth="2.4" strokeLinecap="round" />
+                {(isDarkMark || isAwakened) && <path d="M98,104 L85,100" stroke={leftEyeCol} strokeWidth="2" strokeLinecap="round" filter={`url(#${uid}-glow)`} />}
               </>
             )}
           </g>
 
           {/* VIEWER RIGHT EYE */}
           <g>
-            <ellipse cx="133" cy="104.5" rx="6.5" ry={isDarkMark ? "5.4" : "7.2"} fill={isDarkMark && isOverdrive ? "#18060B" : "#FFFFFF"} opacity={isHooded ? "0.12" : "0.96"} />
+            <ellipse cx="133" cy="104.5" rx="6.5" ry={isSleepy ? "3.8" : isDarkMark ? "5.4" : "7.2"} fill={isDarkMark && isOverdrive ? "#18060B" : "#FFFFFF"} opacity={isHooded ? "0.12" : "0.96"} />
             <g transform={`translate(${eyeOffset.x.toFixed(2)}, ${eyeOffset.y.toFixed(2)})`}>
-              <ellipse cx="133" cy="105" rx="4.9" ry={isDarkMark ? "4.6" : "6"} fill={rightEyeCol} filter={isOverdrive ? `url(#${uid}-glow)` : undefined} />
-              <ellipse cx="133" cy="105.4" rx={isDarkMark && isOverdrive ? "1.4" : "2.2"} ry="3.2" fill="#0D0818" />
+              <ellipse cx="133" cy="105" rx="4.9" ry={isSleepy ? "3.2" : isDarkMark ? "4.6" : "6"} fill={rightEyeCol} filter={isOverdrive ? `url(#${uid}-glow)` : undefined} />
+              <ellipse cx="133" cy="105.4" rx={isDarkMark && isOverdrive ? "1.4" : "2.2"} ry={isSleepy ? "2" : "3.2"} fill="#0D0818" />
               <circle cx="131.2" cy="102.6" r="1.7" fill="#FFFFFF" />
             </g>
-            <path d="M125.5,101 Q133,95.5 141,101.5" fill="none" stroke="#18112B" strokeWidth="2.4" strokeLinecap="round" />
+            {isSleepy && <path d="M125.5,103.5 H140.5" stroke="#18112B" strokeWidth="2.2" strokeLinecap="round" />}
+            <path d={isSleepy ? "M125.5,102.5 Q133,100.5 140.5,102.5" : "M125.5,101 Q133,95.5 141,101.5"} fill="none" stroke="#18112B" strokeWidth="2.4" strokeLinecap="round" />
           </g>
 
           {!isHooded && (
-            <g stroke="#5B5478" strokeWidth={isDarkMark ? "2.1" : "1.5"} strokeLinecap="round" fill="none">
-              <path d={isOverdrive || isDarkMark ? "M99,94 L113,98" : "M101,95 Q107,92.5 112,95"} />
-              <path d={isOverdrive || isDarkMark ? "M141,94 L127,98" : "M128,95 Q133,92.5 139,95"} />
+            <g stroke="#5B5478" strokeWidth={isDarkMark || isFierce ? "2.1" : "1.5"} strokeLinecap="round" fill="none">
+              <path
+                d={
+                  isFierce
+                    ? "M99,94 L113,98"
+                    : isSmug
+                      ? "M100,95.5 L112.5,97"
+                      : isSleepy
+                        ? "M100,96.5 Q107,95 112.5,96"
+                        : "M101,95 Q107,92.5 112,95"
+                }
+              />
+              <path
+                d={
+                  isFierce
+                    ? "M141,94 L127,98"
+                    : isSmug
+                      ? "M127,94.5 Q133,90.5 140,93.5"
+                      : isSleepy
+                        ? "M127.5,96 Q133,95 140,96.5"
+                        : "M128,95 Q133,92.5 139,95"
+                }
+              />
             </g>
           )}
         </g>
 
+        {/* Sleepy Floating Zs */}
+        {isSleepy && !isHooded && (
+          <g fill={secondCol} fontWeight="800" fontFamily="monospace" opacity="0.85">
+            <text x="150" y="88" fontSize="11" className="mage-sleepy-z-1">z</text>
+            <text x="160" y="76" fontSize="8.5" className="mage-sleepy-z-2">z</text>
+          </g>
+        )}
+
         {/* Mouth Expression */}
         {!isHooded && (
-          casting && isDarkMark ? (
+          casting && (isDarkMark || isFierce) ? (
             <path d="M111,114 Q120,112 129,114 Q126,122 120,122 Q114,122 111,114 Z" fill="#FFFFFF" stroke="#3B1A24" strokeWidth="1.4" />
           ) : (
             <path
-              d={casting ? "M114,116 Q120,122 126,116" : isOverdrive ? "M115,118 Q120,115.5 125,118" : "M115,116.5 Q120,120.5 125,116.5"}
+              d={
+                casting
+                  ? "M114,116 Q120,122 126,116"
+                  : isSmug
+                    ? "M114,117 Q121,119.5 127,114.5"
+                    : isSleepy
+                      ? "M117.5,117.5 Q120,118.8 122.5,117.5"
+                      : isFierce
+                        ? "M115,118 Q120,115.5 125,118"
+                        : "M115,116.5 Q120,120.5 125,116.5"
+              }
               fill="none"
               stroke="#8B5E6D"
               strokeWidth="1.6"

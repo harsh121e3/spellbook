@@ -33,6 +33,8 @@ export type MageHeadgear = "witch-hat" | "headband" | "horns" | "horns-headband"
 export type MageBackFx = "ribbons" | "devil-wings" | "halo" | "none";
 export type MageWeapon = "staff" | "greatsword" | "katana" | "orb" | "none";
 export type MageFaceMark = "none" | "anti-magic" | "scar" | "rune";
+export type MageFamiliar = "none" | "wisp" | "dragon" | "fox" | "drone" | "slime";
+export type MageExpression = "auto" | "calm" | "fierce" | "smug" | "sleepy";
 
 export interface CustomTheme {
   id: string;
@@ -83,6 +85,14 @@ export interface CustomTheme {
   mage_eye_right_hex?: string;
   mage_cloak_hex?: string;
   mage_trim_hex?: string;
+  mage_familiar?: MageFamiliar | "";
+  mage_expression?: MageExpression | "";
+  mage_overdrive_enabled?: boolean;
+  mage_overdrive_headgear?: MageHeadgear | "";
+  mage_overdrive_back_fx?: MageBackFx | "";
+  mage_overdrive_weapon?: MageWeapon | "";
+  mage_overdrive_face_mark?: MageFaceMark | "";
+  mage_overdrive_eye_hex?: string;
   label_silent?: string;
   label_balanced?: string;
   label_turbo?: string;
@@ -518,4 +528,21 @@ export interface GpuLockingApp {
   name: string;
   vram_mb: number;
   can_terminate: boolean;
+}
+
+export interface CommunityThemeEntry {
+  id: string;
+  name: string;
+  subtitle: string;
+  author: string;
+  tags: string[];
+  mode: string;
+  accent: string;
+  secondary: string;
+  bg_base: string;
+  bg_surface: string;
+  familiar: string;
+  has_overdrive: boolean;
+  size_kb: number;
+  download_url: string;
 }

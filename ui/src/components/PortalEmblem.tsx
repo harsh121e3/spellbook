@@ -442,6 +442,14 @@ export function PortalEmblem({
               eyeRightHex={customTheme?.mage_eye_right_hex}
               cloakHex={customTheme?.mage_cloak_hex}
               trimHex={customTheme?.mage_trim_hex}
+              familiar={customTheme?.mage_familiar}
+              expression={customTheme?.mage_expression}
+              overdriveEnabled={customTheme?.mage_overdrive_enabled}
+              overdriveHeadgear={customTheme?.mage_overdrive_headgear}
+              overdriveBackFx={customTheme?.mage_overdrive_back_fx}
+              overdriveWeapon={customTheme?.mage_overdrive_weapon}
+              overdriveFaceMark={customTheme?.mage_overdrive_face_mark}
+              overdriveEyeHex={customTheme?.mage_overdrive_eye_hex}
               mood={mageMood}
               onCast={handleCast}
             />

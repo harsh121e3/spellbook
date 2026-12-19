@@ -8,6 +8,7 @@ import type {
   AutomationConfig,
   BatteryHealthInfo,
   CoalescedToast,
+  CommunityThemeEntry,
   CustomTheme,
   DisplayInfo,
   FanChannel,
@@ -660,13 +661,13 @@ export const api = {
   async checkAppUpdate(): Promise<AppUpdateInfo> {
     if (!isTauri()) {
       return {
-        current_version: "1.0.1",
-        latest_version: "1.0.1",
+        current_version: "1.1.0",
+        latest_version: "1.1.0",
         update_available: false,
-        release_name: "Spellbook v1.0.1",
+        release_name: "Spellbook v1.1.0",
         release_notes: "Up to date (preview mode).",
-        release_url: "https://github.com/harsh121e3/spellbook/releases/tag/v1.0.1",
-        asset_name: "Spellbook-v1.0.1-win64.exe",
+        release_url: "https://github.com/harsh121e3/spellbook/releases/tag/v1.1.0",
+        asset_name: "Spellbook-v1.1.0-win64.exe",
         download_url: null,
         asset_size_bytes: 11_980_000,
         published_at: "2026-12-20",
@@ -705,6 +706,33 @@ export const api = {
       };
     }
     return invoke<GpuSwitchResult>("close_gpu_apps_and_eco");
+  },
+  async fetchCommunityThemes(): Promise<CommunityThemeEntry[]> {
+    if (!isTauri()) {
+      return [
+        {
+          id: "crimson-devil-union",
+          name: "Crimson Devil Union",
+          subtitle: "Ash-blond knight with Shadow Dragon familiar & Turbo Devil Awakening",
+          author: "harsh121e3",
+          tags: ["dark", "awakened", "fantasy"],
+          mode: "dark",
+          accent: "#EF233C",
+          secondary: "#F59E0B",
+          bg_base: "#09060A",
+          bg_surface: "#150D12",
+          familiar: "dragon",
+          has_overdrive: true,
+          size_kb: 2,
+          download_url: "https://raw.githubusercontent.com/harsh121e3/spellbook-themes/main/themes/crimson-devil-union.spelltheme.json",
+        },
+      ];
+    }
+    return invoke<CommunityThemeEntry[]>("fetch_community_themes");
+  },
+  async installCommunityTheme(downloadUrl: string): Promise<SpellbookConfig> {
+    if (!isTauri()) return structuredClone(mockConfig);
+    return invoke<SpellbookConfig>("install_community_theme", { downloadUrl });
   },
   subscribeTelemetry(cb: (snap: TelemetrySnapshot) => void): () => void {
     if (!isTauri()) {

@@ -35,27 +35,27 @@ Built through iterative vibe-coding sessions with an AI coding agent (**Antigrav
 ## Key Features
 
 - **Performance & Cooling:** Silent / Balanced / Turbo / Custom thermal modes, CPU power limits (SPL/sPPT/fPPT or Intel PL1/PL2), CPU temperature ceiling, Windows boost mode, AMD Ryzen Curve Optimizer undervolt, GPU Dynamic Boost & temp target, optional NVIDIA NVML core clock cap, 1-click cooling presets, and 8-point interactive CPU/GPU fan curves.
-- **GPU Mode Control & Safety:** Live hardware-verified Eco, Standard (Hybrid), Optimized (AC Standard / Battery Eco), and Ultimate (BIOS MUX) switching with explicit reboot confirmation and live GPU signal routing diagram.
-- **Display & Floating HUD:** Verified panel refresh-rate switching (`CDS_TEST`), Panel Overdrive, MiniLED toggle, ASUS GameVisual (`AsusSplendid.exe`) colour profiles & white balance, LCD backlight slider, and a native click-through Windows layered FPS/telemetry HUD (`ETW` + `DWM`).
+- **GPU Mode Control & Eco Helper:** Live hardware-verified Eco, Standard (Hybrid), Optimized (AC Standard / Battery Eco), and Ultimate (BIOS MUX) switching with explicit reboot confirmation, live GPU signal routing diagram, zero-wake idle NVML polling, and an **"Apps Keeping dGPU Awake"** inspector with 1-click **Close Apps & Switch Eco**.
+- **Display & Floating HUD:** Verified panel refresh-rate switching (`CDS_TEST`), Panel Overdrive, MiniLED toggle, ASUS GameVisual (`AsusSplendid.exe`) colour profiles & white balance, LCD backlight slider, and a native click-through Windows layered FPS/telemetry HUD (`ETW` + `DWM`) with an editable **HUD Exclude List**.
 - **Battery Care:** Hardware charge caps (`40%–100%`), Charge Once to 100%, live mWh capacity, wear/health stats, and real-time discharge/charge wattage + runtime estimation.
-- **Keyboard Lighting & Hotkeys:** TUF ACPI RGB + 23 ROG USB HID Aura PIDs, plus dynamic software modes (Keypress Ripple, Dual Wave, Temperature Gradient, Ambient Screen Sync, Audio Pulse, Windows Accent Sync), native WMI/HID Fn-key handling, and customizable global hotkeys.
+- **Keyboard Lighting & Hotkeys:** TUF ACPI RGB (including 2025 TUF A14 backlight fallback) + 23 ROG USB HID Aura PIDs, plus dynamic software modes (Keypress Ripple, Dual Wave, Temperature Gradient, brightness-scaled Ambient Screen Sync, Audio Pulse, Windows Accent Sync), native WMI/HID Fn-key handling, and customizable global hotkeys.
 - **Game Library & Per-Game Auto-Boost:** Auto-discovers Steam, Epic, Xbox, and custom games with automatic cover art, applying per-game thermal/fan/refresh/lighting/GameVisual rules only while playing and restoring automatically on exit.
 - **Devices & Controller Tester:** USB/external drive monitor, ASUS background service toggle, and full-size interactive gamepad & macro button tester.
-- **Minimal Built-In Styles + Custom Theme Studio:** 4 clean built-in styles (Classic System/Dark/Light, Material, Liquid Glass Dark/Light, Arcane) plus a Simple & Power (Pro) Custom Theme Studio with `.spelltheme.json` import/export, optional trimmed startup clips, and a 100% pure-code modular animated SVG Mage.
+- **In-App Self-Updater & Community Theme Gallery:** Checks GitHub Releases automatically with 1-click self-update (plus automated GitHub Actions CI builds), alongside 4 clean built-in styles, a Simple & Power (Pro) Theme Studio, an **Awakened / Overdrive Code Mage** with floating familiars & expressions, and a 1-click **Community Theme Gallery** ([spellbook-themes](https://github.com/harsh121e3/spellbook-themes)).
 - **Official ASUS BIOS & Driver Checker:** Queries official ASUS support feeds for your detected laptop model and compares against installed local drivers.
 
-## Make It Yours — Deep Customization & Theme Sharing
+## Make It Yours — Deep Customization & Community Theme Gallery
 
-Spellbook ships intentionally lean with **4 clean built-in styles** (`Classic`, `Material`, `Liquid Glass`, `Arcane`), and puts full creative control in your hands via **Settings → Custom Themes**:
+Spellbook ships intentionally lean with **4 clean built-in styles** (`Classic`, `Material`, `Liquid Glass`, `Arcane`), and puts full creative control in your hands via **Settings → Themes**:
 
+- **In-App Community Theme Gallery ([harsh121e3/spellbook-themes](https://github.com/harsh121e3/spellbook-themes)):** Browse, filter, and 1-click install community `.spelltheme.json` themes directly inside Spellbook — complete with automatic CSS sanitization (`@import` and external remote URLs stripped for privacy).
 - **Simple & Power (Pro) Theme Studio:** Customize accent/surface palettes, wallpaper overlays (auto-palette extraction from any image), animated PNG/SVG/GIF emblems, background particles, card shapes/blur/borders, custom labels, raw CSS overrides, and optional trimmed local/YouTube startup clips (`From → To` timestamp selector).
-- **100% Pure-Code Modular SVG Mage:** Morph the animated cursor-tracking centerpiece purely through theme tokens — pick Hair Style & Color, Headgear (Witch Hat, Headband, Horns, Crown, Cyber Visor, Hood), Back Aura/Wings, Weapon/Relic (Staff, Greatsword, Katana, Orb), Face Marks, Dual Eye Colors, Cloak & Trim — zero AI images and zero code changes required.
-- **Export & Share Your Theme Presets (`.spelltheme.json`):** Hit **Export** on any custom theme to bundle your entire setup (palette, wallpaper, emblem, modular Mage config & CSS) into a single shareable `.spelltheme.json` file that anyone can load in 1 click via **Settings → Import Theme**.
-  - **Built a cool theme preset?** Drop screenshots and your `.spelltheme.json` in **[GitHub Discussions](https://github.com/harsh121e3/spellbook/discussions)** so other ASUS TUF users can try it!
+- **Hardware-Reactive Pure-Code SVG Mage & Familiars:** Morph the animated cursor-tracking centerpiece purely through theme tokens — pick Hair Style & Color, Headgear, Back Aura/Wings, Weapon/Relic, Face Marks, Dual Eye Colors, **Floating Familiars** (Arcane Wisp, Shadow Dragon, Spirit Fox, Holo-Drone, Mana Slime), **Expressions** (Auto, Calm, Fierce, Smug, Sleepy Idle Zzz), and an **Awakened / Overdrive Form** that triggers a transformation shockwave automatically when Turbo mode or heavy load kicks in!
+- **Export & Share Your Theme Presets (`.spelltheme.json`):** Hit **Export** on any custom theme to bundle your setup into a shareable `.spelltheme.json`, or open a PR to [harsh121e3/spellbook-themes](https://github.com/harsh121e3/spellbook-themes) (or share in [GitHub Discussions](https://github.com/harsh121e3/spellbook/discussions)) so it appears in everyone's in-app gallery!
 
 ## Feedback & Contributions
 
-Because Spellbook was **vibe-coded** and is still at `v1.0.0`, your feedback makes a huge difference!
+Because Spellbook was **vibe-coded** and is actively evolving (`v1.1.0`), your feedback makes a huge difference!
 - **Hit a bug or BIOS quirk on your TUF/ROG model?** Open an **[Issue](https://github.com/harsh121e3/spellbook/issues)** with your laptop model (e.g., `TUF F15 FX507`, `TUF A16 Advantage FA617`) and what happened.
 - **Have UI ideas, feature requests, or theme presets to show off?** Start a thread in **[Discussions](https://github.com/harsh121e3/spellbook/discussions)** or send a Pull Request!
 
