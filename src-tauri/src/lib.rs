@@ -1288,6 +1288,55 @@ async fn open_drivers_folder(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn check_app_update() -> Result<spellbook_core::updates::AppUpdateInfo, String> {
+    let cur = env!("CARGO_PKG_VERSION").to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        spellbook_core::updates::check_spellbook_app_update(&cur)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn install_app_update(
+    app: AppHandle,
+    download_url: String,
+    asset_name: String,
+) -> Result<String, String> {
+    let msg = tauri::async_runtime::spawn_blocking(move || {
+        spellbook_core::updates::download_and_stage_app_update(&download_url, &asset_name)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    // Exit cleanly ~350ms later so the detached updater helper swaps Spellbook.exe & relaunches
+    let ah = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(350)).await;
+        ah.exit(0);
+    });
+    Ok(msg)
+}
+
+#[tauri::command]
+async fn open_release_page(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://github.com/harsh121e3/spellbook") {
+        return Err("Refused to open untrusted release URL.".to_string());
+    }
+    let u = trimmed.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        std::process::Command::new("explorer.exe")
+            .arg(&u)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("Failed opening release page: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn open_drive(state: State<'_, AppState>, drive_letter: String) -> Result<(), String> {
     let b = state.backend.clone();
     tauri::async_runtime::spawn_blocking(move || b.open_drive(&drive_letter))
@@ -2979,6 +3028,9 @@ pub fn run(start_minimized: bool) {
             clear_startup_video,
             get_prerequisites_status,
             install_prerequisite,
+            check_app_update,
+            install_app_update,
+            open_release_page,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Spellbook");

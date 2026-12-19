@@ -66,6 +66,7 @@ import {
 import { formatPerfLabel, getThemeLore } from "./themeLore";
 import type {
   AppAutomationRule,
+  AppUpdateInfo,
   AsusServicesStatus,
   AsusUpdatesReport,
   AuraMode,
@@ -283,8 +284,55 @@ export function App() {
   const [prereqStatus, setPrereqStatus] = useState<PrerequisitesStatus | null>(null);
   const [prereqBusy, setPrereqBusy] = useState<string | null>(null);
   const [prereqMsg, setPrereqMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
+  const [appUpdateChecking, setAppUpdateChecking] = useState(false);
+  const [appUpdateInstalling, setAppUpdateInstalling] = useState(false);
+  const [appUpdateMsg, setAppUpdateMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const configRef = useRef<SpellbookConfig | null>(null);
   configRef.current = config;
+
+  const checkForAppUpdate = useCallback(async (silent = false) => {
+    setAppUpdateChecking(true);
+    if (!silent) setAppUpdateMsg(null);
+    try {
+      const info = await api.checkAppUpdate();
+      setAppUpdate(info);
+      if (!silent) {
+        setAppUpdateMsg({
+          ok: true,
+          text: info.update_available
+            ? `Spellbook v${info.latest_version} is available (currently running v${info.current_version}).`
+            : `Spellbook v${info.current_version} is up to date.`,
+        });
+      }
+    } catch (err) {
+      if (!silent) {
+        setAppUpdateMsg({ ok: false, text: String(err) });
+      }
+    } finally {
+      setAppUpdateChecking(false);
+    }
+  }, []);
+
+  const handleInstallAppUpdate = useCallback(async () => {
+    if (!appUpdate?.download_url || !appUpdate.asset_name || appUpdateInstalling) return;
+    setAppUpdateInstalling(true);
+    setAppUpdateMsg({ ok: true, text: `Downloading ${appUpdate.asset_name} from GitHub Releases…` });
+    try {
+      const msg = await api.installAppUpdate(appUpdate.download_url, appUpdate.asset_name);
+      setAppUpdateMsg({ ok: true, text: msg });
+    } catch (err) {
+      setAppUpdateMsg({ ok: false, text: String(err) });
+      setAppUpdateInstalling(false);
+    }
+  }, [appUpdate, appUpdateInstalling]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void checkForAppUpdate(true);
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [checkForAppUpdate]);
 
   const refreshPrereqs = useCallback(async () => {
     try {
@@ -881,6 +929,21 @@ export function App() {
         </nav>
 
         <div className="topbar-right">
+          {appUpdate?.update_available && (
+            <button
+              className="status-pill accent clickable"
+              style={{
+                borderColor: "var(--accent)",
+                background: "color-mix(in srgb, var(--accent) 18%, var(--bg-sunken))",
+              }}
+              onClick={() => setPage("updates")}
+              title={`Spellbook v${appUpdate.latest_version} is available on GitHub — click to update`}
+            >
+              <Download size={11} />
+              <span>v{appUpdate.latest_version}</span>
+            </button>
+          )}
+
           <button
             className="status-pill status-bat clickable"
             onClick={() => setPage("battery")}
@@ -4904,6 +4967,90 @@ export function App() {
                 </div>
               </div>
 
+              {/* Spellbook App Self-Updater Card (GitHub Releases) */}
+              <div
+                className="card"
+                style={{
+                  padding: "12px 14px",
+                  marginBottom: 14,
+                  borderColor: appUpdate?.update_available ? "var(--border-strong)" : undefined,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                    <Sparkles size={16} style={{ color: "var(--accent)", flexShrink: 0 }} />
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <span>Spellbook Desktop App</span>
+                        <span
+                          className="status-pill"
+                          style={{
+                            fontSize: 10.5,
+                            color: appUpdate?.update_available ? "#FBBF24" : "#2EE59D",
+                          }}
+                        >
+                          {appUpdate
+                            ? appUpdate.update_available
+                              ? `v${appUpdate.current_version} → v${appUpdate.latest_version} Ready`
+                              : `v${appUpdate.current_version} · Up to Date`
+                            : "v1.0.1"}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
+                        {appUpdate?.update_available
+                          ? `${appUpdate.release_name}${appUpdate.asset_size_bytes ? ` · ${(appUpdate.asset_size_bytes / (1024 * 1024)).toFixed(2)} MB` : ""}${appUpdate.published_at ? ` · Released ${appUpdate.published_at}` : ""}`
+                          : "Checks official GitHub Releases (harsh121e3/spellbook) and applies verified updates in 1 click."}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+                    {appUpdate?.release_url && (
+                      <button
+                        type="button"
+                        className="seg-btn"
+                        style={{ padding: "5px 10px", fontSize: 11.5 }}
+                        onClick={() => void api.openReleasePage(appUpdate.release_url)}
+                      >
+                        Release Notes
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="seg-btn"
+                      style={{ padding: "5px 10px", fontSize: 11.5 }}
+                      disabled={appUpdateChecking || appUpdateInstalling}
+                      onClick={() => void checkForAppUpdate(false)}
+                    >
+                      <RefreshCw size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                      {appUpdateChecking ? "Checking…" : "Check App Update"}
+                    </button>
+                    {appUpdate?.update_available && appUpdate.download_url && (
+                      <button
+                        type="button"
+                        className="seg-btn active"
+                        style={{ padding: "5px 12px", fontSize: 11.5 }}
+                        disabled={appUpdateInstalling}
+                        onClick={() => void handleInstallAppUpdate()}
+                      >
+                        <Download size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                        {appUpdateInstalling ? "Updating…" : `Update to v${appUpdate.latest_version}`}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {appUpdateMsg && (
+                  <div
+                    style={{
+                      marginTop: 8,
+                      fontSize: 11.5,
+                      color: appUpdateMsg.ok ? "#2EE59D" : "#FF7D75",
+                    }}
+                  >
+                    {appUpdateMsg.text}
+                  </div>
+                )}
+              </div>
+
               {/* Summary Metric Banner */}
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12, marginBottom: 14 }}>
                 <div className="card" style={{ padding: "12px 14px" }}>
@@ -6326,7 +6473,20 @@ export function App() {
                         <div className="setting-label">Backend Engine</div>
                         <div className="setting-desc">Pure Rust native Win32 + Tauri WebView2</div>
                       </div>
-                      <span className="status-pill">Spellbook v1.0.1</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span className="status-pill">
+                          Spellbook v{appUpdate?.current_version ?? "1.0.1"}
+                        </span>
+                        <button
+                          type="button"
+                          className="seg-btn"
+                          style={{ padding: "4px 9px", fontSize: 11 }}
+                          disabled={appUpdateChecking || appUpdateInstalling}
+                          onClick={() => void checkForAppUpdate(false)}
+                        >
+                          {appUpdateChecking ? "Checking…" : "Check Update"}
+                        </button>
+                      </div>
                     </div>
                     <div className="setting-row">
                       <div>

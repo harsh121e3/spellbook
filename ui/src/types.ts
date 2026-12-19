@@ -498,3 +498,16 @@ export interface PrerequisiteInstallResult {
   status: PrerequisitesStatus;
   capabilities: HardwareCapabilities;
 }
+
+export interface AppUpdateInfo {
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  release_name: string;
+  release_notes: string;
+  release_url: string;
+  asset_name: string | null;
+  download_url: string | null;
+  asset_size_bytes: number | null;
+  published_at: string;
+}

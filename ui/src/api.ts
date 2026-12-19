@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
+  AppUpdateInfo,
   AsusServicesStatus,
   AsusUpdatesReport,
   AuraConfig,
@@ -653,6 +654,34 @@ export const api = {
       return { ok: true, message: `Preview mode: ${component} ready`, status, capabilities };
     }
     return invoke<PrerequisiteInstallResult>("install_prerequisite", { component });
+  },
+  async checkAppUpdate(): Promise<AppUpdateInfo> {
+    if (!isTauri()) {
+      return {
+        current_version: "1.0.1",
+        latest_version: "1.0.1",
+        update_available: false,
+        release_name: "Spellbook v1.0.1",
+        release_notes: "Up to date (preview mode).",
+        release_url: "https://github.com/harsh121e3/spellbook/releases/tag/v1.0.1",
+        asset_name: "Spellbook-v1.0.1-win64.exe",
+        download_url: null,
+        asset_size_bytes: 11_980_000,
+        published_at: "2026-12-20",
+      };
+    }
+    return invoke<AppUpdateInfo>("check_app_update");
+  },
+  async installAppUpdate(downloadUrl: string, assetName: string): Promise<string> {
+    if (!isTauri()) return "Preview mode: skipped self-update.";
+    return invoke<string>("install_app_update", { downloadUrl, assetName });
+  },
+  async openReleasePage(url: string): Promise<void> {
+    if (!isTauri()) {
+      window.open(url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    await invoke<void>("open_release_page", { url });
   },
   subscribeTelemetry(cb: (snap: TelemetrySnapshot) => void): () => void {
     if (!isTauri()) {

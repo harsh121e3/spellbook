@@ -856,6 +856,264 @@ pub fn open_drivers_folder() -> Result<(), String> {
     Ok(())
 }
 
+// ==================== SPELLBOOK APP SELF-UPDATER (GITHUB RELEASES) ====================
+
+pub const SPELLBOOK_REPO_SLUG: &str = "harsh121e3/spellbook";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppUpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub update_available: bool,
+    pub release_name: String,
+    pub release_notes: String,
+    pub release_url: String,
+    pub asset_name: Option<String>,
+    pub download_url: Option<String>,
+    pub asset_size_bytes: Option<u64>,
+    pub published_at: String,
+}
+
+/// Validates that an app update download URL belongs strictly to our official GitHub Releases host/repo.
+pub fn is_trusted_spellbook_release_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") {
+        return false;
+    }
+    let expected_prefix = format!("https://github.com/{SPELLBOOK_REPO_SLUG}/releases/download/");
+    trimmed.to_ascii_lowercase().starts_with(&expected_prefix.to_ascii_lowercase())
+        && trimmed.to_ascii_lowercase().ends_with(".exe")
+}
+
+/// Queries GitHub Releases (`releases/latest`) for newer Spellbook builds.
+pub fn check_spellbook_app_update(current_version: &str) -> Result<AppUpdateInfo, String> {
+    let api_url = format!("https://api.github.com/repos/{SPELLBOOK_REPO_SLUG}/releases/latest");
+    let out = Command::new("curl.exe")
+        .args([
+            "-fsSL",
+            "--max-time",
+            "15",
+            "-H",
+            "Accept: application/vnd.github+json",
+            "-A",
+            &format!("Spellbook/{current_version}"),
+            &api_url,
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("Failed to run curl.exe: {e}"))?;
+
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("GitHub update check failed: {}", stderr.trim()));
+    }
+
+    let body = String::from_utf8_lossy(&out.stdout);
+    let json: Value =
+        serde_json::from_str(&body).map_err(|e| format!("Invalid GitHub release JSON: {e}"))?;
+
+    let tag_raw = json
+        .get("tag_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    if tag_raw.is_empty() {
+        return Err("GitHub release did not contain a tag_name.".to_string());
+    }
+    let latest_version = tag_raw.trim_start_matches(['v', 'V']).to_string();
+    let cur_clean = current_version.trim().trim_start_matches(['v', 'V']).to_string();
+    let update_available = compare_versions(&cur_clean, &latest_version) == Ordering::Less;
+
+    let release_name = json
+        .get("name")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(tag_raw)
+        .to_string();
+    let release_notes = json
+        .get("body")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let release_url = json
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| format!("https://github.com/{SPELLBOOK_REPO_SLUG}/releases/tag/{tag_raw}"));
+    let published_at = json
+        .get("published_at")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .chars()
+        .take(10)
+        .collect();
+
+    let mut asset_name: Option<String> = None;
+    let mut download_url: Option<String> = None;
+    let mut asset_size_bytes: Option<u64> = None;
+
+    if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
+        for a in assets {
+            let name = a.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let url = a
+                .get("browser_download_url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if name.to_ascii_lowercase().ends_with(".exe") && is_trusted_spellbook_release_url(url) {
+                asset_name = Some(name.to_string());
+                download_url = Some(url.to_string());
+                asset_size_bytes = a.get("size").and_then(|v| v.as_u64());
+                break;
+            }
+        }
+    }
+
+    Ok(AppUpdateInfo {
+        current_version: cur_clean,
+        latest_version,
+        update_available,
+        release_name,
+        release_notes,
+        release_url,
+        asset_name,
+        download_url,
+        asset_size_bytes,
+        published_at,
+    })
+}
+
+/// Downloads a verified Spellbook release binary into `%TEMP%\Spellbook-Update`, validates its
+/// Windows PE (`MZ`) header, and spawns a detached swap-and-relaunch helper targeting `current_exe()`.
+pub fn download_and_stage_app_update(download_url: &str, asset_name: &str) -> Result<String, String> {
+    if !is_trusted_spellbook_release_url(download_url) {
+        return Err("Refused update: download URL is not an official Spellbook GitHub release.".to_string());
+    }
+    let current_exe =
+        std::env::current_exe().map_err(|e| format!("Cannot resolve current Spellbook.exe: {e}"))?;
+
+    let update_dir = std::env::temp_dir().join("Spellbook-Update");
+    std::fs::create_dir_all(&update_dir)
+        .map_err(|e| format!("Cannot create update staging directory: {e}"))?;
+
+    let safe_name: String = asset_name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        .collect();
+    let safe_name = if safe_name.to_ascii_lowercase().ends_with(".exe") {
+        safe_name
+    } else {
+        "Spellbook-update.exe".to_string()
+    };
+    let staged_exe = update_dir.join(&safe_name);
+    let partial = update_dir.join(format!("{safe_name}.partial"));
+    let _ = std::fs::remove_file(&partial);
+
+    let out = Command::new("curl.exe")
+        .args([
+            "-fsSL",
+            "--max-time",
+            "300",
+            "-A",
+            "Spellbook-Updater/1.0",
+            "-o",
+            &partial.to_string_lossy(),
+            download_url,
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("Failed invoking curl.exe: {e}"))?;
+
+    if !out.status.success() {
+        let _ = std::fs::remove_file(&partial);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("Update download failed: {}", stderr.trim()));
+    }
+
+    // Verify downloaded binary is a real Windows PE executable (>= 5 MB, MZ magic bytes)
+    let meta = std::fs::metadata(&partial).map_err(|e| format!("Staged binary missing: {e}"))?;
+    if meta.len() < 5_000_000 {
+        let _ = std::fs::remove_file(&partial);
+        return Err("Downloaded file was smaller than expected — aborted for safety.".to_string());
+    }
+    let mut magic = [0u8; 2];
+    {
+        use std::io::Read;
+        let mut f = std::fs::File::open(&partial)
+            .map_err(|e| format!("Cannot open staged binary: {e}"))?;
+        if f.read_exact(&mut magic).is_err() || magic != [b'M', b'Z'] {
+            let _ = std::fs::remove_file(&partial);
+            return Err("Downloaded file is not a valid Windows executable (MZ check failed).".to_string());
+        }
+    }
+
+    let _ = std::fs::remove_file(&staged_exe);
+    std::fs::rename(&partial, &staged_exe)
+        .map_err(|e| format!("Failed staging update binary: {e}"))?;
+
+    let pid = std::process::id();
+    let script_path = update_dir.join("apply-spellbook-update.ps1");
+    let escape_ps = |p: &Path| p.to_string_lossy().replace('\'', "''");
+    let script = format!(
+        r#"$ErrorActionPreference = 'Stop'
+$targetPid = {pid}
+$src = '{src}'
+$dst = '{dst}'
+$bak = "$dst.bak"
+for ($i = 0; $i -lt 40; $i++) {{
+    if (!(Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) {{ break }}
+    Start-Sleep -Milliseconds 300
+}}
+Start-Sleep -Milliseconds 350
+$replaced = $false
+for ($try = 0; $try -lt 8; $try++) {{
+    try {{
+        if (Test-Path -LiteralPath $dst) {{
+            Copy-Item -LiteralPath $dst -Destination $bak -Force -ErrorAction SilentlyContinue
+        }}
+        Copy-Item -LiteralPath $src -Destination $dst -Force
+        $replaced = $true
+        break
+    }} catch {{
+        Start-Sleep -Milliseconds 500
+    }}
+}}
+if (-not $replaced -and (Test-Path -LiteralPath $bak)) {{
+    Copy-Item -LiteralPath $bak -Destination $dst -Force -ErrorAction SilentlyContinue
+}}
+Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $src -Force -ErrorAction SilentlyContinue
+Start-Process -FilePath $dst -WorkingDirectory (Split-Path -Parent $dst)
+"#,
+        pid = pid,
+        src = escape_ps(&staged_exe),
+        dst = escape_ps(&current_exe),
+    );
+    std::fs::write(&script_path, script)
+        .map_err(|e| format!("Failed writing update helper script: {e}"))?;
+
+    Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-WindowStyle",
+            "Hidden",
+            "-File",
+            &script_path.to_string_lossy(),
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| format!("Failed spawning update helper: {e}"))?;
+
+    crate::append_log(&format!(
+        "Staged Spellbook self-update {} -> {} (PID {pid} exiting to apply)",
+        staged_exe.display(),
+        current_exe.display()
+    ));
+    Ok(format!("Applying {safe_name} and restarting Spellbook…"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -877,5 +1135,24 @@ mod tests {
         ));
         assert!(!is_trusted_asus_url("https://evil.example.com/driver.exe"));
         assert!(!is_trusted_asus_url("http://dlcdnets.asus.com/driver.exe"));
+    }
+
+    #[test]
+    fn validates_spellbook_self_update_urls_and_semver() {
+        assert_eq!(compare_versions("1.0.1", "1.1.0"), Ordering::Less);
+        assert_eq!(compare_versions("1.0.1", "1.0.1"), Ordering::Equal);
+        assert_eq!(compare_versions("1.10.0", "1.2.0"), Ordering::Greater);
+        assert!(is_trusted_spellbook_release_url(
+            "https://github.com/harsh121e3/spellbook/releases/download/v1.1.0/Spellbook-v1.1.0-win64.exe"
+        ));
+        assert!(!is_trusted_spellbook_release_url(
+            "https://github.com/otheruser/spellbook/releases/download/v1.1.0/Spellbook.exe"
+        ));
+        assert!(!is_trusted_spellbook_release_url(
+            "http://github.com/harsh121e3/spellbook/releases/download/v1.1.0/Spellbook.exe"
+        ));
+        assert!(!is_trusted_spellbook_release_url(
+            "https://github.com/harsh121e3/spellbook/releases/download/v1.1.0/notes.txt"
+        ));
     }
 }
