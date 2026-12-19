@@ -47,9 +47,10 @@ use crate::pawn::{PawnIo, PawnStatus};
 use crate::services::AsusServicesStatus;
 use crate::system_info::{
     browse_for_game_exe, get_lcd_brightness, get_start_with_windows, is_process_elevated,
-    launch_game_exe, list_running_app_exes, query_battery_health, query_device_model_and_bios,
-    query_gpu_inventory, query_windows_accent_hex, scan_installed_games, set_lcd_brightness,
-    set_start_with_windows, BatteryHealthInfo, GpuInventory, InstalledGame,
+    is_protected_system_process, launch_game_exe, list_running_app_exes, query_battery_health,
+    query_device_model_and_bios, query_gpu_inventory, query_process_name_by_pid,
+    query_windows_accent_hex, scan_installed_games, set_lcd_brightness, set_start_with_windows,
+    terminate_user_process, BatteryHealthInfo, GpuInventory, InstalledGame,
 };
 use crate::telemetry::{
     logical_drives_bitmask, open_drive_in_explorer, read_power_source, sample_storage_and_drives,
@@ -105,6 +106,15 @@ pub struct HardwareCapabilities {
     pub display: DisplayInfo,
     pub battery_health: BatteryHealthInfo,
     pub detected_devices: Vec<DetectedDevice>,
+}
+
+/// Active process holding the dedicated GPU awake (prevents Eco power-off).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GpuLockingApp {
+    pub pid: u32,
+    pub name: String,
+    pub vram_mb: u32,
+    pub can_terminate: bool,
 }
 
 /// Detailed outcome returned when switching GPU modes (Eco / Standard / Optimized / Ultimate).
@@ -1058,6 +1068,71 @@ impl SpellbookBackend {
     pub fn set_gpu_mode(&self, mode: GpuMode) -> (SpellbookConfig, String) {
         let res = self.set_gpu_mode_detailed(mode);
         (res.config, res.message)
+    }
+
+    /// Lists active user/system processes holding the NVIDIA dGPU awake so Eco Mode Helper
+    /// can show exact culprits and let users close them selectively.
+    pub fn list_gpu_locking_apps(&self) -> Vec<GpuLockingApp> {
+        if !self.gpu_inventory.is_nvidia_gpu {
+            return Vec::new();
+        }
+        if self.acpi.is_connected() && self.acpi.get_gpu_eco() == Some(true) {
+            return Vec::new();
+        }
+        let raw = crate::nvml::list_nvidia_gpu_processes();
+        let mut apps: Vec<GpuLockingApp> = raw
+            .into_iter()
+            .filter_map(|(pid, vram_mb)| {
+                let name = query_process_name_by_pid(pid)?;
+                let can_terminate = !is_protected_system_process(&name);
+                Some(GpuLockingApp {
+                    pid,
+                    name,
+                    vram_mb,
+                    can_terminate,
+                })
+            })
+            .collect();
+        apps.sort_by(|a, b| {
+            b.can_terminate
+                .cmp(&a.can_terminate)
+                .then(b.vram_mb.cmp(&a.vram_mb))
+                .then(a.name.cmp(&b.name))
+        });
+        apps
+    }
+
+    /// Safely terminates a single user-space process holding the dGPU awake.
+    pub fn close_gpu_locking_app(&self, pid: u32) -> Result<String, String> {
+        let msg = terminate_user_process(pid)?;
+        append_log(&format!("Eco Helper closed GPU app: {msg}"));
+        Ok(msg)
+    }
+
+    /// Closes all closable user-space apps currently locking the dGPU, waits briefly for handles
+    /// to release, and switches directly to Eco mode.
+    pub fn close_gpu_apps_and_eco(&self) -> GpuSwitchResult {
+        let apps = self.list_gpu_locking_apps();
+        let mut closed = 0usize;
+        for app in apps.into_iter().filter(|a| a.can_terminate) {
+            if terminate_user_process(app.pid).is_ok() {
+                closed += 1;
+            }
+        }
+        if closed > 0 {
+            append_log(&format!(
+                "Eco Helper closed {closed} user GPU app(s); retrying Eco switch"
+            ));
+            std::thread::sleep(Duration::from_millis(900));
+        }
+        let mut res = self.set_gpu_mode_detailed(GpuMode::Eco);
+        if closed > 0 && res.confirmed_eco == Some(true) {
+            res.message = format!(
+                "Closed {closed} GPU app{} — dGPU physically powered OFF (Eco verified).",
+                if closed == 1 { "" } else { "s" }
+            );
+        }
+        res
     }
 
     /// Triggers an immediate clean Windows restart (`shutdown /r /t 0`) when the user clicks

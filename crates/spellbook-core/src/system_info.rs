@@ -30,8 +30,8 @@ use windows::Win32::System::Registry::{
     REG_VALUE_TYPE,
 };
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW,
-    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW, TerminateProcess,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
 };
 use windows::Win32::System::Variant::{
     VariantClear, VARIANT, VT_BSTR, VT_I2, VT_I4, VT_UI1, VT_UI2, VT_UI4,
@@ -249,7 +249,7 @@ pub fn query_foreground_window_info() -> (Option<String>, Option<u32>, bool) {
     }
 }
 
-fn query_process_name_by_pid(pid: u32) -> Option<String> {
+pub fn query_process_name_by_pid(pid: u32) -> Option<String> {
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = [0u16; 512];
@@ -1385,6 +1385,54 @@ pub fn query_gpu_inventory(is_amd_cpu: bool) -> GpuInventory {
         }
     }
     classify_gpu_adapters(&found, is_amd_cpu)
+}
+
+/// Returns true if a process name is a protected OS or Spellbook process that should never be killed.
+pub fn is_protected_system_process(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "" | "system"
+            | "registry"
+            | "idle"
+            | "dwm.exe"
+            | "csrss.exe"
+            | "smss.exe"
+            | "wininit.exe"
+            | "winlogon.exe"
+            | "services.exe"
+            | "lsass.exe"
+            | "svchost.exe"
+            | "explorer.exe"
+            | "spellbook.exe"
+            | "fontdrvhost.exe"
+            | "sihost.exe"
+            | "ctfmon.exe"
+            | "searchhost.exe"
+            | "startmenuexperiencehost.exe"
+            | "shellexperiencehost.exe"
+            | "textinputhost.exe"
+            | "nvcontainer.exe"
+    )
+}
+
+/// Safely terminates a user-space process holding the dGPU awake (refuses critical Windows processes).
+pub fn terminate_user_process(pid: u32) -> Result<String, String> {
+    if pid == 0 || pid == std::process::id() {
+        return Err("Refused to terminate protected process.".to_string());
+    }
+    let name = query_process_name_by_pid(pid).unwrap_or_else(|| format!("PID {pid}"));
+    if is_protected_system_process(&name) {
+        return Err(format!("Refused to terminate protected system process `{name}`."));
+    }
+    unsafe {
+        let handle = OpenProcess(PROCESS_TERMINATE, false, pid)
+            .map_err(|e| format!("Cannot open `{name}` (PID {pid}): {e}"))?;
+        let res = TerminateProcess(handle, 1);
+        let _ = CloseHandle(handle);
+        res.map_err(|e| format!("Failed closing `{name}` (PID {pid}): {e}"))?;
+    }
+    Ok(format!("Closed {name} (PID {pid})"))
 }
 
 #[cfg(test)]

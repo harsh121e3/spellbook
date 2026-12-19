@@ -17,6 +17,24 @@ struct NvmlUtilization {
     memory: u32,
 }
 
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct NvmlProcessInfoV2 {
+    pid: u32,
+    _pad: u32,
+    used_gpu_memory: u64,
+    gpu_instance_id: u32,
+    compute_instance_id: u32,
+}
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct NvmlProcessInfoV1 {
+    pid: u32,
+    _pad: u32,
+    used_gpu_memory: u64,
+}
+
 type FnInit = unsafe extern "C" fn() -> i32;
 type FnShutdown = unsafe extern "C" fn() -> i32;
 type FnDeviceGetHandle = unsafe extern "C" fn(u32, *mut *mut c_void) -> i32;
@@ -26,6 +44,8 @@ type FnDeviceGetPowerUsage = unsafe extern "C" fn(*mut c_void, *mut u32) -> i32;
 type FnDeviceGetClockInfo = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
 type FnSetGpuLockedClocks = unsafe extern "C" fn(*mut c_void, u32, u32) -> i32;
 type FnResetGpuLockedClocks = unsafe extern "C" fn(*mut c_void) -> i32;
+type FnGetProcsV2 = unsafe extern "C" fn(*mut c_void, *mut u32, *mut NvmlProcessInfoV2) -> i32;
+type FnGetProcsV1 = unsafe extern "C" fn(*mut c_void, *mut u32, *mut NvmlProcessInfoV1) -> i32;
 
 const NVML_CLOCK_GRAPHICS: u32 = 0;
 const NVML_CLOCK_MEM: u32 = 2;
@@ -41,6 +61,10 @@ struct NvmlFns {
     get_clock: Option<FnDeviceGetClockInfo>,
     set_locked_clocks: Option<FnSetGpuLockedClocks>,
     reset_locked_clocks: Option<FnResetGpuLockedClocks>,
+    get_graphics_procs_v2: Option<FnGetProcsV2>,
+    get_graphics_procs_v1: Option<FnGetProcsV1>,
+    get_compute_procs_v2: Option<FnGetProcsV2>,
+    get_compute_procs_v1: Option<FnGetProcsV1>,
 }
 
 unsafe impl Send for NvmlFns {}
@@ -83,6 +107,12 @@ fn try_load() -> Option<NvmlFns> {
         let clock_ptr = GetProcAddress(module, s!("nvmlDeviceGetClockInfo"));
         let lock_clk_ptr = GetProcAddress(module, s!("nvmlDeviceSetGpuLockedClocks"));
         let reset_clk_ptr = GetProcAddress(module, s!("nvmlDeviceResetGpuLockedClocks"));
+        let gfx_procs_v2 = GetProcAddress(module, s!("nvmlDeviceGetGraphicsRunningProcesses_v3"))
+            .or_else(|| GetProcAddress(module, s!("nvmlDeviceGetGraphicsRunningProcesses_v2")));
+        let gfx_procs_v1 = GetProcAddress(module, s!("nvmlDeviceGetGraphicsRunningProcesses"));
+        let cmp_procs_v2 = GetProcAddress(module, s!("nvmlDeviceGetComputeRunningProcesses_v3"))
+            .or_else(|| GetProcAddress(module, s!("nvmlDeviceGetComputeRunningProcesses_v2")));
+        let cmp_procs_v1 = GetProcAddress(module, s!("nvmlDeviceGetComputeRunningProcesses"));
 
         let init: FnInit = std::mem::transmute(init_ptr);
         if init() != 0 {
@@ -99,6 +129,10 @@ fn try_load() -> Option<NvmlFns> {
             get_clock: clock_ptr.map(|p| std::mem::transmute(p)),
             set_locked_clocks: lock_clk_ptr.map(|p| std::mem::transmute(p)),
             reset_locked_clocks: reset_clk_ptr.map(|p| std::mem::transmute(p)),
+            get_graphics_procs_v2: gfx_procs_v2.map(|p| std::mem::transmute(p)),
+            get_graphics_procs_v1: gfx_procs_v1.map(|p| std::mem::transmute(p)),
+            get_compute_procs_v2: cmp_procs_v2.map(|p| std::mem::transmute(p)),
+            get_compute_procs_v1: cmp_procs_v1.map(|p| std::mem::transmute(p)),
         })
     }
 }
@@ -253,4 +287,75 @@ pub fn sample_nvidia_gpu() -> NvmlSample {
             mem_clock_mhz,
         }
     }
+}
+
+/// Lists active Windows PIDs and VRAM usage (MB) currently holding NVIDIA GPU 0 awake.
+/// Used by the Eco Mode Helper so users can see & close apps blocking dGPU power-off.
+pub fn list_nvidia_gpu_processes() -> Vec<(u32, u32)> {
+    let Ok(mut state) = NVML.lock() else {
+        return Vec::new();
+    };
+    let Some(fns) = ensure_loaded(&mut state, true) else {
+        return Vec::new();
+    };
+
+    let mut by_pid = std::collections::BTreeMap::<u32, u32>::new();
+    fn record_proc(by_pid: &mut std::collections::BTreeMap<u32, u32>, pid: u32, bytes: u64) {
+        if pid == 0 {
+            return;
+        }
+        let mb = if bytes == u64::MAX || bytes > 128 * 1024 * 1024 * 1024 {
+            0
+        } else {
+            (bytes / (1024 * 1024)) as u32
+        };
+        let entry = by_pid.entry(pid).or_insert(0);
+        if mb > *entry {
+            *entry = mb;
+        }
+    }
+
+    unsafe {
+        let mut dev: *mut c_void = std::ptr::null_mut();
+        if (fns.get_handle)(0, &mut dev) != 0 || dev.is_null() {
+            return Vec::new();
+        }
+
+        let query_v2 = |f: FnGetProcsV2, map: &mut std::collections::BTreeMap<u32, u32>| {
+            let mut buf = vec![NvmlProcessInfoV2::default(); 64];
+            let mut count: u32 = buf.len() as u32;
+            let rc = f(dev, &mut count, buf.as_mut_ptr());
+            if rc == 0 || rc == 7 {
+                let n = (count as usize).min(buf.len());
+                for item in &buf[..n] {
+                    record_proc(map, item.pid, item.used_gpu_memory);
+                }
+            }
+        };
+        let query_v1 = |f: FnGetProcsV1, map: &mut std::collections::BTreeMap<u32, u32>| {
+            let mut buf = vec![NvmlProcessInfoV1::default(); 64];
+            let mut count: u32 = buf.len() as u32;
+            let rc = f(dev, &mut count, buf.as_mut_ptr());
+            if rc == 0 || rc == 7 {
+                let n = (count as usize).min(buf.len());
+                for item in &buf[..n] {
+                    record_proc(map, item.pid, item.used_gpu_memory);
+                }
+            }
+        };
+
+        if let Some(f) = fns.get_graphics_procs_v2 {
+            query_v2(f, &mut by_pid);
+        } else if let Some(f) = fns.get_graphics_procs_v1 {
+            query_v1(f, &mut by_pid);
+        }
+
+        if let Some(f) = fns.get_compute_procs_v2 {
+            query_v2(f, &mut by_pid);
+        } else if let Some(f) = fns.get_compute_procs_v1 {
+            query_v1(f, &mut by_pid);
+        }
+    }
+
+    by_pid.into_iter().collect()
 }

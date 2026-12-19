@@ -441,24 +441,27 @@ pub fn sample_telemetry(
     let ram_used_mb = sys.used_memory() / (1024 * 1024);
     let ram_total_mb = (sys.total_memory() / (1024 * 1024)).max(1);
     let (power_source, battery_percent) = read_power_source(acpi);
+    let (foreground_process, foreground_pid, is_fullscreen_active) = query_foreground_window_info();
     let hw_gpu_eco = acpi.get_gpu_eco();
     let hw_gpu_mux_ultimate = acpi.get_gpu_mux_ultimate();
     let dgpu_sleeping = hw_gpu_eco == Some(true)
         || gpu_mode == GpuMode::Eco
         || (gpu_mode == GpuMode::Optimized && power_source == PowerSource::Battery);
-    let nv = if dgpu_sleeping || !is_nvidia_gpu {
+    // Read zero-wake ACPI GPU sensor first so we avoid polling nvml.dll when a Hybrid dGPU is asleep (D3cold)
+    let acpi_gpu_temp = if dgpu_sleeping {
+        None
+    } else {
+        acpi.get_gpu_temp()
+    };
+    let hybrid_idle_asleep =
+        gpu_mode != GpuMode::Ultimate && !is_fullscreen_active && acpi_gpu_temp.is_none();
+    let nv = if dgpu_sleeping || !is_nvidia_gpu || hybrid_idle_asleep {
         crate::nvml::NvmlSample::default()
     } else {
         crate::nvml::sample_nvidia_gpu()
     };
     let cpu_temp_c = acpi.get_cpu_temp();
-    let gpu_temp_c = nv.temp_c.or_else(|| {
-        if dgpu_sleeping {
-            None
-        } else {
-            acpi.get_gpu_temp()
-        }
-    });
+    let gpu_temp_c = nv.temp_c.or(acpi_gpu_temp);
     let batt_details = read_battery_runtime_details(power_source);
     let battery_watts = acpi
         .get_battery_discharge_watts()
@@ -475,7 +478,6 @@ pub fn sample_telemetry(
         })
     });
     let screen_brightness = get_lcd_brightness().unwrap_or(fallback_brightness);
-    let (foreground_process, foreground_pid, is_fullscreen_active) = query_foreground_window_info();
     let fps = crate::fps::sample_live_fps(foreground_pid);
     let fps_source = if crate::fps::is_etw_active() {
         "etw".to_string()

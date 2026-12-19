@@ -196,6 +196,7 @@ export interface HudOverlayConfig {
   opacity_percent: number;
   offset_x: number;
   offset_y: number;
+  exclude_apps?: string[];
 }
 
 export interface NotificationConfig {
@@ -510,4 +511,11 @@ export interface AppUpdateInfo {
   download_url: string | null;
   asset_size_bytes: number | null;
   published_at: string;
+}
+
+export interface GpuLockingApp {
+  pid: number;
+  name: string;
+  vram_mb: number;
+  can_terminate: boolean;
 }

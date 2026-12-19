@@ -490,6 +490,22 @@ fn sample_system_audio_peak() -> Option<f32> {
     }
 }
 
+/// Scales live Ambient Screen Sync RGB output by hardware keyboard brightness level (1..=3),
+/// matching `seerge/g-helper` (`258d54e`) so Low/Mid brightness stays comfortable at night.
+pub fn scale_rgb_by_brightness(rgb: (u8, u8, u8), brightness: u8) -> (u8, u8, u8) {
+    let factor = match brightness {
+        0 => 0.0,
+        1 => 0.38,
+        2 => 0.68,
+        _ => 1.0,
+    };
+    (
+        ((rgb.0 as f32) * factor).round().clamp(0.0, 255.0) as u8,
+        ((rgb.1 as f32) * factor).round().clamp(0.0, 255.0) as u8,
+        ((rgb.2 as f32) * factor).round().clamp(0.0, 255.0) as u8,
+    )
+}
+
 /// Computes and pushes the current live RGB frame for all software-driven Light modes,
 /// skipping redundant ACPI writes when the frame hasn't meaningfully changed.
 #[allow(clippy::too_many_arguments)]
@@ -556,7 +572,7 @@ pub fn tick_dynamic_light(
                 crate::aura::AuraSpeed::Fast => 0.55,
             };
             let st = SMOOTH_AMBIENT.get_or_init(|| Mutex::new((target.0 as f32, target.1 as f32, target.2 as f32)));
-            if let Ok(mut cur) = st.lock() {
+            let raw = if let Ok(mut cur) = st.lock() {
                 cur.0 += (target.0 as f32 - cur.0) * alpha;
                 cur.1 += (target.1 as f32 - cur.1) * alpha;
                 cur.2 += (target.2 as f32 - cur.2) * alpha;
@@ -567,7 +583,8 @@ pub fn tick_dynamic_light(
                 )
             } else {
                 target
-            }
+            };
+            scale_rgb_by_brightness(raw, light.brightness)
         }
         AuraMode::AudioPulse => {
             let raw_peak = sample_system_audio_peak().unwrap_or(0.0);
@@ -631,5 +648,13 @@ mod tests {
         assert_ne!(gpu_mode_rgb(GpuMode::Eco), gpu_mode_rgb(GpuMode::Ultimate));
         assert_eq!(battery_percent_rgb(0), (255, 42, 68));
         assert_eq!(battery_percent_rgb(100), (46, 229, 157));
+    }
+
+    #[test]
+    fn ambient_brightness_scaling_respects_levels() {
+        assert_eq!(scale_rgb_by_brightness((200, 100, 50), 0), (0, 0, 0));
+        assert_eq!(scale_rgb_by_brightness((200, 100, 50), 1), (76, 38, 19));
+        assert_eq!(scale_rgb_by_brightness((200, 100, 50), 2), (136, 68, 34));
+        assert_eq!(scale_rgb_by_brightness((200, 100, 50), 3), (200, 100, 50));
     }
 }

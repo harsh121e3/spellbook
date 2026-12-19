@@ -392,7 +392,12 @@ impl AsusAcpi {
         if sleep {
             state |= 0x30 << 16;
         }
-        self.device_set(dev::TUF_KB_STATE, state)
+        let res = self.device_set(dev::TUF_KB_STATE, state)?;
+        if res == 0 {
+            // 2025 TUF A14 (FA401KM) rejects the 0x01 << 8 save bit (matching g-helper 11f1a02)
+            return self.device_set(dev::TUF_KB_STATE, state & !(0x01 << 8));
+        }
+        Ok(res)
     }
 
     pub fn set_screen_overdrive(&self, enabled: bool) -> Result<i32, AcpiError> {

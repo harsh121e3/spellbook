@@ -211,14 +211,24 @@ fn toggle_main_window_off_thread(app: &AppHandle, replay_on_show: bool, allow_an
     }
 }
 
+fn should_show_hud_for(cfg: &SpellbookConfig, snap: &TelemetrySnapshot) -> bool {
+    if !cfg.hud.enabled {
+        return false;
+    }
+    if !cfg.hud.game_only {
+        return true;
+    }
+    snap.is_fullscreen_active && !cfg.hud.is_excluded_process(snap.foreground_process.as_deref())
+}
+
 /// MUST be called from a non-main thread so creating `"hud"` never deadlocks WebView2.
 /// Reads the authoritative live `HudOverlayConfig` INSIDE `win_lock()` so out-of-order tasks
 /// can NEVER show the HUD when `enabled == false`.
 fn sync_hud_window_off_thread(app: &AppHandle, backend: &SpellbookBackend) {
     let _guard = win_lock().lock();
     let cfg = backend.get_config();
-    let is_fullscreen = backend.cached_telemetry().is_fullscreen_active;
-    let should_show = cfg.hud.enabled && (!cfg.hud.game_only || is_fullscreen);
+    let snap = backend.cached_telemetry();
+    let should_show = should_show_hud_for(&cfg, &snap);
 
     if !should_show {
         if let Some(win) = app.get_webview_window("hud") {
@@ -885,6 +895,37 @@ async fn restart_windows(state: State<'_, AppState>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || b.restart_windows())
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_gpu_locking_apps(
+    state: State<'_, AppState>,
+) -> Result<Vec<spellbook_core::GpuLockingApp>, String> {
+    let b = state.backend.clone();
+    tauri::async_runtime::spawn_blocking(move || b.list_gpu_locking_apps())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn close_gpu_locking_app(state: State<'_, AppState>, pid: u32) -> Result<String, String> {
+    let b = state.backend.clone();
+    tauri::async_runtime::spawn_blocking(move || b.close_gpu_locking_app(pid))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn close_gpu_apps_and_eco(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<spellbook_core::GpuSwitchResult, String> {
+    let b = state.backend.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || b.close_gpu_apps_and_eco())
+        .await
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit("config-changed", &res.config);
+    Ok(res)
 }
 
 #[tauri::command]
@@ -2916,8 +2957,7 @@ pub fn run(start_minimized: bool) {
                             );
                         }
                         let cfg = b.get_config();
-                        let should_show =
-                            cfg.hud.enabled && (!cfg.hud.game_only || snapshot.is_fullscreen_active);
+                        let should_show = should_show_hud_for(&cfg, &snapshot);
                         let hud_visible = ah
                             .get_webview_window("hud")
                             .and_then(|w| w.is_visible().ok())
@@ -2986,6 +3026,9 @@ pub fn run(start_minimized: bool) {
             set_fan_curve,
             set_gpu_mode,
             restart_windows,
+            get_gpu_locking_apps,
+            close_gpu_locking_app,
+            close_gpu_apps_and_eco,
             set_battery_limit,
             set_screen_brightness,
             set_aura,

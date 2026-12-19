@@ -13,6 +13,7 @@ import type {
   FanChannel,
   FanCurve,
   GameArtBundle,
+  GpuLockingApp,
   GpuMode,
   GpuSwitchResult,
   HardwareCapabilities,
@@ -145,6 +146,7 @@ let mockConfig: SpellbookConfig = {
     opacity_percent: 92,
     offset_x: 24,
     offset_y: 24,
+    exclude_apps: ["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vlc.exe", "mpv.exe", "explorer.exe"],
   },
   notifications: {
     enabled: true,
@@ -682,6 +684,27 @@ export const api = {
       return;
     }
     await invoke<void>("open_release_page", { url });
+  },
+  async getGpuLockingApps(): Promise<GpuLockingApp[]> {
+    if (!isTauri()) return [];
+    return invoke<GpuLockingApp[]>("get_gpu_locking_apps");
+  },
+  async closeGpuLockingApp(pid: number): Promise<string> {
+    if (!isTauri()) return `Closed PID ${pid}`;
+    return invoke<string>("close_gpu_locking_app", { pid });
+  },
+  async closeGpuAppsAndEco(): Promise<GpuSwitchResult> {
+    if (!isTauri()) {
+      mockConfig = { ...mockConfig, gpu_mode: "eco" };
+      return {
+        config: structuredClone(mockConfig),
+        message: "Closed GPU apps — Eco verified.",
+        requires_reboot: false,
+        confirmed_eco: true,
+        hw_mux_ultimate: false,
+      };
+    }
+    return invoke<GpuSwitchResult>("close_gpu_apps_and_eco");
   },
   subscribeTelemetry(cb: (snap: TelemetrySnapshot) => void): () => void {
     if (!isTauri()) {

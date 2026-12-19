@@ -75,6 +75,7 @@ import type {
   CustomTheme,
   FanCurve,
   GameArtBundle,
+  GpuLockingApp,
   GpuMode,
   HardwareCapabilities,
   HotkeyBindings,
@@ -277,6 +278,9 @@ export function App() {
   const [micMuted, setMicMuted] = useState(false);
   const [gpuBusy, setGpuBusy] = useState(false);
   const [gpuStatusMsg, setGpuStatusMsg] = useState<{ text: string; tone: "ok" | "warn" } | null>(null);
+  const [gpuLockingApps, setGpuLockingApps] = useState<GpuLockingApp[]>([]);
+  const [gpuAppsBusy, setGpuAppsBusy] = useState(false);
+  const [hudExcludeDraft, setHudExcludeDraft] = useState("");
   const [gpuConfirmModal, setGpuConfirmModal] = useState<{ targetMode: GpuMode; fromUltimate: boolean } | null>(null);
   const [rebootModal, setRebootModal] = useState<{ message: string } | null>(null);
   const [muxRebootPending, setMuxRebootPending] = useState(false);
@@ -623,6 +627,24 @@ export function App() {
     [],
   );
 
+  const refreshGpuLockingApps = useCallback(async () => {
+    setGpuAppsBusy(true);
+    try {
+      const apps = await api.getGpuLockingApps();
+      setGpuLockingApps(apps);
+    } catch {
+      // ignore NVML probe error when sleeping
+    } finally {
+      setGpuAppsBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (page === "display" && caps?.is_nvidia_gpu !== false && tel?.hw_gpu_eco !== true) {
+      void refreshGpuLockingApps();
+    }
+  }, [page, caps?.is_nvidia_gpu, tel?.hw_gpu_eco, refreshGpuLockingApps]);
+
   const executeGpuModeSwitch = useCallback(async (mode: GpuMode) => {
     setGpuBusy(true);
     setGpuStatusMsg(null);
@@ -634,6 +656,11 @@ export function App() {
         (mode === "eco" && res.confirmed_eco === false) ||
         res.message.toLowerCase().includes("could not");
       setGpuStatusMsg({ text: res.message, tone: isWarn ? "warn" : "ok" });
+      if (res.confirmed_eco === true) {
+        setGpuLockingApps([]);
+      } else if (isWarn && (mode === "eco" || mode === "optimized")) {
+        void refreshGpuLockingApps();
+      }
       if (res.requires_reboot) {
         setMuxRebootPending(true);
         setRebootModal({ message: res.message });
@@ -641,7 +668,7 @@ export function App() {
     } finally {
       setGpuBusy(false);
     }
-  }, []);
+  }, [refreshGpuLockingApps]);
 
   const requestGpuModeSwitch = useCallback(
     (mode: GpuMode) => {
@@ -3357,6 +3384,111 @@ export function App() {
                       )}
                     </div>
                   )}
+
+                  {/* Eco Mode Helper: Inspect & Close Apps Locking dGPU */}
+                  {caps.is_nvidia_gpu !== false && !isEcoActive && (
+                    <div
+                      style={{
+                        marginTop: 9,
+                        padding: "9px 11px",
+                        borderRadius: 10,
+                        background: "var(--bg-sunken)",
+                        border: "1px solid var(--border-subtle)",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--text-secondary)" }}>
+                          Apps Keeping dGPU Awake ({gpuLockingApps.length})
+                        </span>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <button
+                            type="button"
+                            className="seg-btn"
+                            style={{ padding: "3px 8px", fontSize: 10.5 }}
+                            disabled={gpuAppsBusy || gpuBusy}
+                            onClick={() => void refreshGpuLockingApps()}
+                          >
+                            <RefreshCw size={10} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                            {gpuAppsBusy ? "Scanning…" : "Scan"}
+                          </button>
+                          {caps.supports_gpu_eco && gpuLockingApps.some((a) => a.can_terminate) && (
+                            <button
+                              type="button"
+                              className="seg-btn active"
+                              style={{ padding: "3px 9px", fontSize: 10.5 }}
+                              disabled={gpuBusy || gpuAppsBusy}
+                              onClick={async () => {
+                                setGpuBusy(true);
+                                setGpuStatusMsg({ text: "Closing user apps holding dGPU & switching to Eco…", tone: "ok" });
+                                try {
+                                  const res = await api.closeGpuAppsAndEco();
+                                  setConfig(res.config);
+                                  setGpuStatusMsg({
+                                    text: res.message,
+                                    tone: res.confirmed_eco ? "ok" : "warn",
+                                  });
+                                  await refreshGpuLockingApps();
+                                } finally {
+                                  setGpuBusy(false);
+                                }
+                              }}
+                            >
+                              Close Apps & Switch Eco
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {gpuLockingApps.length === 0 ? (
+                        <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 5 }}>
+                          No active user apps locking the dGPU — Eco mode can power it off cleanly.
+                        </div>
+                      ) : (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 7 }}>
+                          {gpuLockingApps.map((app) => (
+                            <span
+                              key={`${app.pid}-${app.name}`}
+                              className="status-pill"
+                              style={{ fontSize: 10.5, gap: 6, padding: "3px 8px" }}
+                            >
+                              <span>
+                                {app.name}
+                                {app.vram_mb > 0 ? ` · ${app.vram_mb} MB` : ""}
+                              </span>
+                              {app.can_terminate ? (
+                                <button
+                                  type="button"
+                                  title={`Close ${app.name} (PID ${app.pid})`}
+                                  disabled={gpuBusy || gpuAppsBusy}
+                                  style={{
+                                    border: "none",
+                                    background: "transparent",
+                                    color: "#FF7D75",
+                                    cursor: "pointer",
+                                    padding: 0,
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                  }}
+                                  onClick={async () => {
+                                    try {
+                                      const msg = await api.closeGpuLockingApp(app.pid);
+                                      setGpuStatusMsg({ text: msg, tone: "ok" });
+                                      await refreshGpuLockingApps();
+                                    } catch (err) {
+                                      setGpuStatusMsg({ text: String(err), tone: "warn" });
+                                    }
+                                  }}
+                                >
+                                  <X size={11} />
+                                </button>
+                              ) : (
+                                <span style={{ opacity: 0.55, fontSize: 9.5 }}>sys</span>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="setting-row">
@@ -3651,7 +3783,7 @@ export function App() {
                 <div className="setting-row">
                   <div>
                     <div className="setting-label">Show Only in Fullscreen / Games</div>
-                    <div className="setting-desc">Automatically hides on desktop</div>
+                    <div className="setting-desc">Automatically hides on desktop and excluded browsers/video players</div>
                   </div>
                   <button
                     className={`toggle ${config.hud.game_only ? "on" : ""}`}
@@ -3660,6 +3792,77 @@ export function App() {
                     }
                   />
                 </div>
+
+                {config.hud.game_only && (
+                  <div
+                    style={{
+                      marginBottom: 10,
+                      padding: "8px 10px",
+                      borderRadius: 10,
+                      background: "var(--bg-sunken)",
+                      border: "1px solid var(--border-subtle)",
+                    }}
+                  >
+                    <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", marginBottom: 6 }}>
+                      Exclude from Game-Only HUD (Fullscreen Browsers / Players)
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginBottom: 7 }}>
+                      {(config.hud.exclude_apps ?? []).map((exe) => (
+                        <span key={exe} className="status-pill" style={{ fontSize: 10.5, gap: 5, padding: "2px 7px" }}>
+                          {exe}
+                          <button
+                            type="button"
+                            title={`Remove ${exe}`}
+                            style={{ border: "none", background: "transparent", color: "#FF7D75", cursor: "pointer", padding: 0, display: "inline-flex" }}
+                            onClick={async () => {
+                              const next = (config.hud.exclude_apps ?? []).filter((x) => x !== exe);
+                              setConfig(await api.setHudConfig({ ...config.hud, exclude_apps: next }));
+                            }}
+                          >
+                            <X size={10} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <input
+                        className="text-input"
+                        style={{ flex: 1, fontSize: 11.5, padding: "4px 8px" }}
+                        placeholder="Add .exe to ignore (e.g. potplayer.exe)"
+                        value={hudExcludeDraft}
+                        onChange={(e) => setHudExcludeDraft(e.target.value)}
+                        onKeyDown={async (e) => {
+                          if (e.key !== "Enter") return;
+                          const raw = hudExcludeDraft.trim();
+                          if (!raw) return;
+                          const norm = raw.toLowerCase().endsWith(".exe") ? raw : `${raw}.exe`;
+                          const cur = config.hud.exclude_apps ?? [];
+                          if (!cur.some((x) => x.toLowerCase() === norm.toLowerCase())) {
+                            setConfig(await api.setHudConfig({ ...config.hud, exclude_apps: [...cur, norm] }));
+                          }
+                          setHudExcludeDraft("");
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="seg-btn"
+                        style={{ padding: "4px 9px", fontSize: 11 }}
+                        onClick={async () => {
+                          const raw = hudExcludeDraft.trim();
+                          if (!raw) return;
+                          const norm = raw.toLowerCase().endsWith(".exe") ? raw : `${raw}.exe`;
+                          const cur = config.hud.exclude_apps ?? [];
+                          if (!cur.some((x) => x.toLowerCase() === norm.toLowerCase())) {
+                            setConfig(await api.setHudConfig({ ...config.hud, exclude_apps: [...cur, norm] }));
+                          }
+                          setHudExcludeDraft("");
+                        }}
+                      >
+                        <Plus size={11} style={{ verticalAlign: "middle" }} /> Add
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="setting-row">
                   <div>

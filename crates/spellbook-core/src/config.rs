@@ -273,6 +273,22 @@ impl PowerProfileConfig {
     }
 }
 
+fn default_hud_exclude_apps() -> Vec<String> {
+    [
+        "chrome.exe",
+        "msedge.exe",
+        "firefox.exe",
+        "brave.exe",
+        "opera.exe",
+        "vlc.exe",
+        "mpv.exe",
+        "explorer.exe",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HudOverlayConfig {
@@ -290,6 +306,29 @@ pub struct HudOverlayConfig {
     pub opacity_percent: u8,
     pub offset_x: i32,
     pub offset_y: i32,
+    #[serde(default = "default_hud_exclude_apps")]
+    pub exclude_apps: Vec<String>,
+}
+
+impl HudOverlayConfig {
+    /// Returns true if `foreground_proc` matches any excluded executable (e.g. fullscreen browser/media player).
+    pub fn is_excluded_process(&self, foreground_proc: Option<&str>) -> bool {
+        let Some(proc_name) = foreground_proc.map(|s| s.trim().to_ascii_lowercase()) else {
+            return false;
+        };
+        if proc_name.is_empty() {
+            return false;
+        }
+        let proc_stem = proc_name.strip_suffix(".exe").unwrap_or(&proc_name);
+        self.exclude_apps.iter().any(|entry| {
+            let e = entry.trim().to_ascii_lowercase();
+            if e.is_empty() {
+                return false;
+            }
+            let e_stem = e.strip_suffix(".exe").unwrap_or(&e);
+            proc_name == e || proc_stem == e_stem
+        })
+    }
 }
 
 impl Default for HudOverlayConfig {
@@ -309,6 +348,7 @@ impl Default for HudOverlayConfig {
             opacity_percent: 92,
             offset_x: 24,
             offset_y: 24,
+            exclude_apps: default_hud_exclude_apps(),
         }
     }
 }
@@ -740,5 +780,15 @@ mod tests {
         let mut dup = HotkeyBindings::default();
         dup.toggle_hud = dup.toggle_window.clone();
         assert!(dup.validate().is_err());
+    }
+
+    #[test]
+    fn hud_exclude_list_matches_case_insensitively() {
+        let hud = HudOverlayConfig::default();
+        assert!(hud.is_excluded_process(Some("Chrome.EXE")));
+        assert!(hud.is_excluded_process(Some("msedge")));
+        assert!(hud.is_excluded_process(Some("vlc.exe")));
+        assert!(!hud.is_excluded_process(Some("EldenRing.exe")));
+        assert!(!hud.is_excluded_process(None));
     }
 }
