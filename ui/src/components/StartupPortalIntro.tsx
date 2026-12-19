@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Volume2, VolumeX, X } from "lucide-react";
-import { api } from "../api";
+import { api, isTauri } from "../api";
 import type { ThemeId } from "../types";
 
 interface StartupPortalIntroProps {
@@ -30,37 +31,90 @@ export function StartupPortalIntro({ theme, soundEnabled, onDone }: StartupPorta
     window.setTimeout(() => onDone(), 240);
   };
 
+  const stopImmediately = () => {
+    if (doneRef.current) return;
+    doneRef.current = true;
+    const v = videoRef.current;
+    if (v) {
+      try {
+        v.muted = true;
+        v.pause();
+        v.removeAttribute("src");
+        v.load();
+      } catch {
+        // ignore teardown errors
+      }
+    }
+    onDone();
+  };
+
   useEffect(() => {
     let active = true;
     let blobUrl: string | null = null;
     doneRef.current = false;
 
-    api.getStartupVideo(theme).then((bytes) => {
-      if (!active) return;
-      if (!bytes || bytes.byteLength < 16_000) {
-        // No custom video attached for this theme — exit immediately with zero flash!
-        onDone();
+    const checkWindowVisible = async (): Promise<boolean> => {
+      if (document.visibilityState !== "visible") return false;
+      if (isTauri()) {
+        try {
+          const win = getCurrentWindow();
+          const [vis, min] = await Promise.all([win.isVisible(), win.isMinimized()]);
+          return vis && !min;
+        } catch {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    void (async () => {
+      if (!(await checkWindowVisible())) {
+        if (active) onDone();
         return;
       }
-      const copy = new Uint8Array(bytes.byteLength);
-      copy.set(new Uint8Array(bytes));
-      blobUrl = URL.createObjectURL(new Blob([copy], { type: "video/mp4" }));
-      setVideoUrl(blobUrl);
-    }).catch(() => {
-      if (active) onDone();
-    });
+      try {
+        const bytes = await api.getStartupVideo(theme);
+        if (!active) return;
+        if (!bytes || bytes.byteLength < 16_000) {
+          // No custom video attached for this theme — exit immediately with zero flash!
+          onDone();
+          return;
+        }
+        if (!(await checkWindowVisible())) {
+          if (active) onDone();
+          return;
+        }
+        const copy = new Uint8Array(bytes.byteLength);
+        copy.set(new Uint8Array(bytes));
+        blobUrl = URL.createObjectURL(new Blob([copy], { type: "video/mp4" }));
+        setVideoUrl(blobUrl);
+      } catch {
+        if (active) onDone();
+      }
+    })();
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" || e.key === " " || e.key === "Enter") {
         finish();
       }
     };
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "visible") {
+        stopImmediately();
+      }
+    };
+    const unsubStop = api.subscribeStopAnimation(() => {
+      stopImmediately();
+    });
     window.addEventListener("keydown", onKey);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     const safety = window.setTimeout(() => finish(), 24_000);
 
     return () => {
       active = false;
       window.removeEventListener("keydown", onKey);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      unsubStop();
       window.clearTimeout(safety);
       if (blobUrl) URL.revokeObjectURL(blobUrl);
     };

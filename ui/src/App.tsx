@@ -331,7 +331,21 @@ export function App() {
         if (!initDoneRef.current) {
           initDoneRef.current = true;
           if (c.startup_animation) {
-            setShowIntro(true);
+            void (async () => {
+              if (!active || document.visibilityState !== "visible") return;
+              if (isTauri()) {
+                try {
+                  const win = getCurrentWindow();
+                  const [vis, min] = await Promise.all([win.isVisible(), win.isMinimized()]);
+                  if (!vis || min) return;
+                } catch {
+                  return;
+                }
+              }
+              if (active && document.visibilityState === "visible") {
+                setShowIntro(true);
+              }
+            })();
           }
         }
       },
@@ -379,7 +393,27 @@ export function App() {
       if (valid.includes(target as Page)) setPage(target as Page);
     });
     const unsubReplay = api.subscribeReplayAnimation(() => {
-      if (active) setShowIntro(true);
+      if (!active) return;
+      void (async () => {
+        if (isTauri()) {
+          try {
+            const win = getCurrentWindow();
+            const [vis, min] = await Promise.all([win.isVisible(), win.isMinimized()]);
+            if (!vis || min) return;
+          } catch {
+            return;
+          }
+        }
+        if (active && document.visibilityState === "visible") {
+          setShowIntro(true);
+        }
+      })();
+    });
+    const unsubStopIntro = api.subscribeStopAnimation(() => {
+      if (active) {
+        setShowIntro(false);
+        setIntroPreviewTheme(null);
+      }
     });
 
     return () => {
@@ -389,6 +423,7 @@ export function App() {
       unsubDisp();
       unsubNav();
       unsubReplay();
+      unsubStopIntro();
     };
   }, []);
 

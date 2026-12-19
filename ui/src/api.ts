@@ -706,4 +706,17 @@ export const api = {
       unlisten?.();
     };
   },
+  subscribeStopAnimation(cb: () => void): () => void {
+    if (!isTauri()) return () => {};
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    listen<boolean>("stop-startup-animation", () => !disposed && cb()).then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  },
 };

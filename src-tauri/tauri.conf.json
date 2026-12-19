@@ -22,7 +22,7 @@
         "transparent": false,
         "shadow": true,
         "backgroundColor": "#110B1B",
-        "visible": true,
+        "visible": false,
         "center": true,
         "resizable": true
       }

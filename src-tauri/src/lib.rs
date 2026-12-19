@@ -82,6 +82,9 @@ fn show_window_no_activate(win: &WebviewWindow) {
 }
 
 fn hide_window_force(win: &WebviewWindow) {
+    if win.label() == "main" {
+        let _ = win.emit("stop-startup-animation", true);
+    }
     let _ = win.hide();
     if let Ok(raw_hwnd) = win.hwnd() {
         unsafe {
@@ -375,6 +378,7 @@ fn emit_toast(app: &AppHandle, cfg: &SpellbookConfig, is_fullscreen: bool, toast
 
 #[tauri::command]
 async fn hide_to_tray(window: WebviewWindow) {
+    let _ = window.emit("stop-startup-animation", true);
     let _ = window.hide();
 }
 
@@ -1698,6 +1702,7 @@ pub fn run(start_minimized: bool) {
                     let cfg = close_backend.get_config();
                     if cfg.minimize_to_tray {
                         api.prevent_close();
+                        let _ = window.emit("stop-startup-animation", true);
                         let _ = window.hide();
                     }
                 }
@@ -1878,9 +1883,10 @@ pub fn run(start_minimized: bool) {
                 latest_toast: Mutex::new(None),
             });
 
-            if start_minimized {
+            let launch_hidden = start_minimized || backend.get_config().start_minimized;
+            if launch_hidden {
                 if let Some(win) = app.get_webview_window("main") {
-                    let _ = win.hide();
+                    hide_window_force(&win);
                 }
             } else if let Some(win) = app.get_webview_window("main") {
                 show_and_focus_window(&win);
