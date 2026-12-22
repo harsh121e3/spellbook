@@ -587,6 +587,8 @@ impl Default for PowerSourceAutoProfile {
 pub struct AppAutomationRule {
     pub process_name: String,
     pub display_name: Option<String>,
+    /// Full executable or shortcut path so custom games can be launched directly with Play
+    pub exe_path: Option<String>,
     pub mode: PerformanceMode,
     pub fan_preset: Option<String>,
     pub refresh_rate_hz: Option<u32>,
@@ -602,6 +604,7 @@ impl Default for AppAutomationRule {
         Self {
             process_name: String::new(),
             display_name: None,
+            exe_path: None,
             mode: PerformanceMode::Turbo,
             fan_preset: None,
             refresh_rate_hz: Some(144),
@@ -625,6 +628,8 @@ pub struct AutomationConfig {
     pub ac_profile: PowerSourceAutoProfile,
     pub battery_profile: PowerSourceAutoProfile,
     pub app_rules: Vec<AppAutomationRule>,
+    /// Lowercased executable names hidden by the user from the Game Library shelf
+    pub hidden_games: Vec<String>,
 }
 
 impl Default for AutomationConfig {
@@ -644,6 +649,7 @@ impl Default for AutomationConfig {
                 light_brightness: 1,
             },
             app_rules: vec![],
+            hidden_games: vec![],
         }
     }
 }

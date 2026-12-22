@@ -34,12 +34,12 @@ Built through iterative vibe-coding sessions with an AI coding agent (**Antigrav
 
 ## Key Features
 
-- **Performance & Cooling:** Silent / Balanced / Turbo / Custom thermal modes, CPU power limits (SPL/sPPT/fPPT or Intel PL1/PL2), CPU temperature ceiling, Windows boost mode, AMD Ryzen Curve Optimizer undervolt, GPU Dynamic Boost & temp target, optional NVIDIA NVML core clock cap, 1-click cooling presets, and 8-point interactive CPU/GPU fan curves.
-- **GPU Mode Control & Eco Helper:** Live hardware-verified Eco, Standard (Hybrid), Optimized (AC Standard / Battery Eco), and Ultimate (BIOS MUX) switching with explicit reboot confirmation, live GPU signal routing diagram, zero-wake idle NVML polling, and an **"Apps Keeping dGPU Awake"** inspector with 1-click **Close Apps & Switch Eco**.
-- **Display & Floating HUD:** Verified panel refresh-rate switching (`CDS_TEST`), Panel Overdrive, MiniLED toggle, ASUS GameVisual (`AsusSplendid.exe`) colour profiles & white balance, LCD backlight slider, and a native click-through Windows layered FPS/telemetry HUD (`ETW` + `DWM`) with an editable **HUD Exclude List**.
+- **Performance & Cooling:** Clean G-Helper-inspired Silent / Balanced / Turbo / Custom thermal modes, everyday CPU Boost & temperature limits, AMD Ryzen Curve Optimizer undervolt, collapsible Advanced Wattage Limits (SPL/sPPT/fPPT or Intel PL1/PL2, GPU Dynamic Boost & temp target), 1-click cooling presets, and 8-point interactive CPU/GPU fan curves — without risky NVML GPU clock meddling.
+- **GPU Mode Control & Zero-Wake Eco Helper:** Live hardware-verified Eco, Standard (Hybrid), Optimized (AC Standard / Battery Eco), and Ultimate (BIOS MUX) switching with explicit reboot confirmation, Windows PnP `DEVPKEY_Device_PowerData` zero-wake dGPU sleep detection (never wakes a sleeping dGPU in Hybrid mode), and an on-demand **"Apps Keeping dGPU Awake"** inspector with 1-click **Close Apps & Switch Eco**.
+- **Display & Floating HUD:** Streamlined single-screen panel controls with verified refresh-rate switching (`CDS_TEST`), Panel Overdrive, MiniLED toggle, ASUS GameVisual (`AsusSplendid.exe`) colour profiles & white balance, LCD backlight slider, and a native click-through Windows layered FPS/telemetry HUD (`ETW` + `DWM`) with an editable **HUD Exclude List**.
 - **Battery Care:** Hardware charge caps (`40%–100%`), Charge Once to 100%, live mWh capacity, wear/health stats, and real-time discharge/charge wattage + runtime estimation.
 - **Keyboard Lighting & Hotkeys:** TUF ACPI RGB (including 2025 TUF A14 backlight fallback) + 23 ROG USB HID Aura PIDs, plus dynamic software modes (Keypress Ripple, Dual Wave, Temperature Gradient, brightness-scaled Ambient Screen Sync, Audio Pulse, Windows Accent Sync), native WMI/HID Fn-key handling, and customizable global hotkeys.
-- **Game Library & Per-Game Auto-Boost:** Auto-discovers Steam, Epic, Xbox, and custom games with automatic cover art, applying per-game thermal/fan/refresh/lighting/GameVisual rules only while playing and restoring automatically on exit.
+- **Cinematic Game Launcher & Per-Game Auto-Boost:** Real game-launcher experience with hero artwork crossfade, keyboard `←` / `→` / `Enter` game picker, Steam / Epic / Xbox / custom `.exe` 1-click **Play** (including `.exe` / `.lnk` / `.bat` linking), **Hide / Unhide** library management, search & source filters, and automatic per-game performance/fan/refresh/lighting profiles that restore cleanly on exit.
 - **Devices & Controller Tester:** USB/external drive monitor, ASUS background service toggle, and full-size interactive gamepad & macro button tester.
 - **In-App Self-Updater & Community Theme Gallery:** Checks GitHub Releases automatically with 1-click self-update (plus automated GitHub Actions CI builds), alongside 4 clean built-in styles, a Simple & Power (Pro) Theme Studio, an **Awakened / Overdrive Code Mage** with floating familiars & expressions, and a 1-click **Community Theme Gallery** ([spellbook-themes](https://github.com/harsh121e3/spellbook-themes)).
 - **Official ASUS BIOS & Driver Checker:** Queries official ASUS support feeds for your detected laptop model and compares against installed local drivers.
@@ -55,7 +55,7 @@ Spellbook ships intentionally lean with **4 clean built-in styles** (`Classic`, 
 
 ## Feedback & Contributions
 
-Because Spellbook was **vibe-coded** and is actively evolving (`v1.1.0`), your feedback makes a huge difference!
+Because Spellbook was **vibe-coded** and is actively evolving (`v1.2.0`), your feedback makes a huge difference!
 - **Hit a bug or BIOS quirk on your TUF/ROG model?** Open an **[Issue](https://github.com/harsh121e3/spellbook/issues)** with your laptop model (e.g., `TUF F15 FX507`, `TUF A16 Advantage FA617`) and what happened.
 - **Have UI ideas, feature requests, or theme presets to show off?** Start a thread in **[Discussions](https://github.com/harsh121e3/spellbook/discussions)** or send a Pull Request!
 

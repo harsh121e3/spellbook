@@ -1168,29 +1168,57 @@ pub fn scan_installed_games() -> Vec<InstalledGame> {
 
 /// Launches a game executable directly via Windows ShellExecute / Process spawn.
 pub fn launch_game_exe(exe_path: &str) -> Result<(), String> {
-    let p = std::path::Path::new(exe_path);
+    let trimmed = exe_path.trim().trim_matches('"');
+    let p = std::path::Path::new(trimmed);
     if !p.exists() {
-        return Err(format!("Game executable not found: {exe_path}"));
+        return Err(format!("Game executable not found: {trimmed}"));
+    }
+    let ext = p
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if ext == "lnk" || ext == "url" {
+        return Command::new("explorer.exe")
+            .arg(p)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("Failed to launch shortcut {trimmed}: {e}"));
     }
     let mut cmd = Command::new(p);
     if let Some(dir) = p.parent() {
         cmd.current_dir(dir);
     }
-    cmd.spawn()
-        .map(|_| ())
-        .map_err(|e| format!("Failed to launch {exe_path}: {e}"))
+    match cmd.spawn() {
+        Ok(_) => Ok(()),
+        Err(_) => {
+            // Fallback via Windows Shell (handles games with elevation manifests / .bat / custom launchers)
+            let mut shell = Command::new("cmd.exe");
+            if let Some(dir) = p.parent() {
+                shell.current_dir(dir);
+            }
+            shell
+                .args(["/C", "start", "", trimmed])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| format!("Failed to launch {trimmed}: {e}"))
+        }
+    }
 }
 
-/// Opens a native Windows file dialog so the user can pick any game/app `.exe` from disk.
+/// Opens a native Windows file dialog so the user can pick any game/app `.exe` or shortcut from disk,
+/// returning the FULL path so Spellbook can launch it with 1 click AND auto-detect its process name.
 pub fn browse_for_game_exe() -> Option<String> {
-    let script = r#"Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Select Game or App Executable (.exe)'; $d.Filter = 'Applications (*.exe)|*.exe'; $d.Multiselect = $false; if ($d.ShowDialog() -eq 'OK') { [System.IO.Path]::GetFileName($d.FileName) }"#;
+    let script = r#"Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Select Game Executable (.exe) or Shortcut (.lnk)'; $d.Filter = 'Games & Shortcuts (*.exe;*.lnk;*.bat)|*.exe;*.lnk;*.bat|All Files (*.*)|*.*'; $d.Multiselect = $false; if ($d.ShowDialog() -eq 'OK') { $d.FileName }"#;
     let out = Command::new("powershell.exe")
         .args(["-NoProfile", "-STA", "-Command", script])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .ok()?;
     let picked = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if picked.to_ascii_lowercase().ends_with(".exe") {
+    let lower = picked.to_ascii_lowercase();
+    if lower.ends_with(".exe") || lower.ends_with(".lnk") || lower.ends_with(".bat") {
         Some(picked)
     } else {
         None

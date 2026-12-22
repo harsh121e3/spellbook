@@ -1301,8 +1301,7 @@ impl SpellbookBackend {
 
     pub fn set_home_layout(&self, layout: String) -> SpellbookConfig {
         let normalized = match layout.trim().to_ascii_lowercase().as_str() {
-            "bento" => "bento",
-            "zen" => "zen",
+            "focus" | "bento" | "zen" => "focus",
             _ => "classic",
         };
         let mut cfg = self.config.lock().expect("config mutex poisoned");

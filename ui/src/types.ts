@@ -7,7 +7,7 @@ export type BuiltinThemeId =
   | "liquid-glass-light"
   | "arcane";
 
-export type HomeLayout = "classic" | "bento" | "zen";
+export type HomeLayout = "classic" | "focus";
 
 export type ThemeId = string;
 
@@ -243,6 +243,7 @@ export interface PowerSourceAutoProfile {
 export interface AppAutomationRule {
   process_name: string;
   display_name?: string | null;
+  exe_path?: string | null;
   mode: PerformanceMode;
   fan_preset?: string | null;
   refresh_rate_hz: number | null;
@@ -260,6 +261,7 @@ export interface AutomationConfig {
   ac_profile: PowerSourceAutoProfile;
   battery_profile: PowerSourceAutoProfile;
   app_rules: AppAutomationRule[];
+  hidden_games?: string[];
 }
 
 export interface SpellbookConfig {
