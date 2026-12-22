@@ -52,14 +52,20 @@ import { CustomThemeStudioModal } from "./components/CustomThemeStudioModal";
 import { DisplayView } from "./components/DisplayView";
 import { GameLauncherView } from "./components/GameLauncherView";
 import { GrimoireGauge } from "./components/GrimoireGauge";
-import { GHelperFocusHome, type HomeLayoutSharedProps } from "./components/HomeLayouts";
+import {
+  CyberCockpitHome,
+  FantasyGrimoireHome,
+  GHelperFocusHome,
+  type HomeLayoutSharedProps,
+} from "./components/HomeLayouts";
 import { HomeVitalsDeck } from "./components/HomeVitalsDeck";
-import { KeyboardPreview } from "./components/KeyboardPreview";
+import { LightingStudioView } from "./components/LightingStudioView";
 import { PerformanceView } from "./components/PerformanceView";
 import { PortalEmblem } from "./components/PortalEmblem";
 import { StartupPortalIntro } from "./components/StartupPortalIntro";
 import { TempHistoryChart } from "./components/TempHistoryChart";
 import { ThemeBackdrop } from "./components/ThemeBackdrop";
+import { UpdatesView } from "./components/UpdatesView";
 import { WorldParticles } from "./components/WorldParticles";
 import {
   THEMES,
@@ -82,7 +88,6 @@ import type {
   AsusServicesStatus,
   AsusUpdatesReport,
   AuraMode,
-  AuraSpeed,
   CommunityThemeEntry,
   CustomTheme,
   FanChannel,
@@ -115,21 +120,6 @@ const NAV_ITEMS: { id: Page; label: string; icon: typeof Home }[] = [
   { id: "lighting", label: "Lighting", icon: Palette },
   { id: "updates", label: "Updates", icon: Download },
   { id: "settings", label: "Settings", icon: Settings },
-];
-
-const LIGHT_MODES: { id: AuraMode; label: string; desc: string }[] = [
-  { id: "static", label: "Static", desc: "Solid primary colour" },
-  { id: "breathe", label: "Breathe", desc: "Smooth pulsing glow" },
-  { id: "colorcycle", label: "Color Cycle", desc: "Spectrum transition" },
-  { id: "strobe", label: "Strobe", desc: "Crisp rhythmic flash" },
-  { id: "keypressripple", label: "Keypress Ripple", desc: "Primary base + Secondary flash on typing" },
-  { id: "dualwave", label: "Dual Wave", desc: "Smooth blend between Primary & Secondary" },
-  { id: "tempgradient", label: "Temp Gradient", desc: "Cool-to-warm live CPU/GPU thermal shift" },
-  { id: "ambientsync", label: "Screen Sync", desc: "Changes keyboard colour live to match what is showing on screen" },
-  { id: "audiopulse", label: "Audio Pulse", desc: "Pulses dynamically with live system audio" },
-  { id: "heatmap", label: "CPU Heatmap", desc: "Automatic thermal colour mapping" },
-  { id: "gpumode", label: "GPU Mode", desc: "Reflects Eco / Standard / Optimized / Ultimate" },
-  { id: "battery", label: "Battery", desc: "Live charge-level colour gradient" },
 ];
 
 function formatHotkeyFromKeyEvent(e: React.KeyboardEvent): string | null {
@@ -1249,11 +1239,18 @@ export function App() {
             </div>
           </div>
         )}
-        {/* ==================== HOME (SWITCHABLE LAYOUTS: CLASSIC / FOCUS) ==================== */}
+        {/* ==================== HOME (4 SWITCHABLE LAYOUTS: CLASSIC / FOCUS / GRIMOIRE / CYBER) ==================== */}
         <div key={page} className="page-enter">
         {page === "home" && (() => {
           const rawLayout = (config.home_layout ?? "classic") as string;
-          const homeLayout: HomeLayout = rawLayout === "classic" ? "classic" : "focus";
+          const homeLayout: HomeLayout =
+            rawLayout === "grimoire"
+              ? "grimoire"
+              : rawLayout === "cyber"
+                ? "cyber"
+                : rawLayout === "classic"
+                  ? "classic"
+                  : "focus";
           const mageMood =
             config.performance_mode === "turbo" || (tel.cpu_temp_c ?? 0) >= 78
               ? "overdrive"
@@ -1302,6 +1299,12 @@ export function App() {
 
           if (homeLayout === "focus") {
             return <GHelperFocusHome {...sharedHomeProps} />;
+          }
+          if (homeLayout === "grimoire") {
+            return <FantasyGrimoireHome {...sharedHomeProps} />;
+          }
+          if (homeLayout === "cyber") {
+            return <CyberCockpitHome {...sharedHomeProps} />;
           }
 
           return (
@@ -2414,955 +2417,40 @@ export function App() {
         )}
 
         {/* ==================== LIGHTING ("LIGHT") PAGE ==================== */}
-        {page === "lighting" && (() => {
-          const isAccentSync = config.aura.accent_sync;
-          const mode = config.aura.mode;
-          const hasSpeed =
-            !isAccentSync &&
-            (mode === "breathe" ||
-              mode === "colorcycle" ||
-              mode === "strobe" ||
-              mode === "keypressripple" ||
-              mode === "dualwave" ||
-              mode === "ambientsync" ||
-              mode === "audiopulse");
-          const isSingleColor = !isAccentSync && (mode === "static" || mode === "breathe" || mode === "strobe");
-          const isDualColor =
-            !isAccentSync &&
-            (mode === "keypressripple" || mode === "dualwave" || mode === "tempgradient" || mode === "audiopulse");
-          const isAutoDriven =
-            !isAccentSync && (mode === "heatmap" || mode === "gpumode" || mode === "battery" || mode === "ambientsync");
+        {page === "lighting" && (
+          <LightingStudioView
+            config={effectiveConfig}
+            caps={caps}
+            tel={tel}
+            activeCustomTheme={activeCustomTheme}
+            onSetConfig={setConfig}
+          />
+        )}
 
-          const dualLabels: Record<string, [string, string, string]> = {
-            keypressripple: ["Base", "Hit", "Holds Base colour and flashes Hit colour when typing"],
-            dualwave: ["Primary", "Secondary", "Smooth wave blending between Primary & Secondary"],
-            tempgradient: ["Cool", "Hot", "Interpolates from Cool (≤40°C) to Hot (≥88°C) live"],
-            audiopulse: ["Base", "Beat", "Pulses smoothly from Base to Beat colour with live system audio"],
-          };
-          const [c1Label, c2Label, dualDesc] = dualLabels[mode] ?? ["Primary", "Secondary", ""];
-
-          return (
-          <div>
-            <div className="page-header">
-              <div>
-                <h1 className="page-title">Keyboard Light</h1>
-                <div className="page-subtitle">
-                  Customize your keyboard backlight, effects, brightness, and power states.
-                </div>
-              </div>
-              <span className="status-pill accent">
-                {caps.acpi_connected ? "TUF ATKACPI Light Ready" : caps.aura_hid_present ? "ASUS USB Light Ready" : "Preview Mode"}
-              </span>
-            </div>
-
-            {/* Interactive TUF A16 Full-Size Keyboard Preview */}
-            <div style={{ marginBottom: 12 }}>
-              <KeyboardPreview
-                aura={config.aura}
-                cpuTempC={tel.cpu_temp_c}
-                gpuMode={tel.gpu_mode}
-                batteryPct={tel.battery_percent}
-                liveLightHex={tel.live_light_hex}
-                audioPeakPct={tel.audio_peak_pct}
-                windowsAccentHex={caps.windows_accent_hex}
-              />
-            </div>
-
-            {/* 1-Click RGB Vibe Presets Bar */}
-            <div
-              className="card"
-              style={{
-                marginBottom: 14,
-                padding: "10px 14px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 10,
-                flexWrap: "wrap",
-              }}
-            >
-              <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--text-secondary)", display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <Palette size={13} style={{ color: "var(--accent)" }} /> Quick RGB Vibes
-              </span>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {(() => {
-                  const activeThemeObj = THEMES.find((t) => t.id === config.theme);
-                  const vibes: { name: string; c1: string; c2: string; mode: AuraMode }[] = [
-                    {
-                      name: "Match Theme",
-                      c1: activeCustomTheme?.accent ?? activeThemeObj?.accent ?? "#6EA8FF",
-                      c2: activeCustomTheme?.secondary ?? activeThemeObj?.secondary ?? "#5EEAD4",
-                      mode: "dualwave",
-                    },
-                    { name: "Arc Cyan", c1: "#00D8FF", c2: "#FACC15", mode: "breathe" },
-                    { name: "Cyber Neon", c1: "#00F0FF", c2: "#FF2A85", mode: "dualwave" },
-                    { name: "Crimson Ripple", c1: "#FFFFFF", c2: "#FF2E4C", mode: "keypressripple" },
-                    { name: "Arcane Violet", c1: "#C892FF", c2: "#5AE6F0", mode: "dualwave" },
-                    { name: "Pure Ice", c1: "#FFFFFF", c2: "#7DD3FC", mode: "static" },
-                    { name: "Matrix Green", c1: "#2EE59D", c2: "#059669", mode: "breathe" },
-                    { name: "Sunset Ember", c1: "#FF5E3A", c2: "#FFCC00", mode: "dualwave" },
-                  ];
-                  return vibes.map((v) => (
-                    <button
-                      key={v.name}
-                      className="seg-btn"
-                      style={{
-                        padding: "5px 10px",
-                        fontSize: 11,
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 6,
-                      }}
-                      onClick={async () =>
-                        setConfig(
-                          await api.setAura({
-                            ...config.aura,
-                            accent_sync: false,
-                            mode: v.mode,
-                            color1_hex: v.c1,
-                            color2_hex: v.c2,
-                            brightness: config.aura.brightness === 0 ? 2 : config.aura.brightness,
-                          }),
-                        )
-                      }
-                    >
-                      <span
-                        style={{
-                          width: 14,
-                          height: 8,
-                          borderRadius: 99,
-                          background: `linear-gradient(90deg, ${v.c1}, ${v.c2})`,
-                          border: "1px solid rgba(255,255,255,0.28)",
-                        }}
-                      />
-                      {v.name}
-                    </button>
-                  ));
-                })()}
-              </div>
-            </div>
-
-            <div className="grid-2">
-              <div className="card">
-                <div className="card-title">
-                  <Sparkles size={15} /> Light Effect
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(126px, 1fr))", gap: 6, marginBottom: 14 }}>
-                  {LIGHT_MODES.map((m) => {
-                    const active = !isAccentSync && mode === m.id;
-                    const dotGrad: Record<string, string> = {
-                      static: config.aura.color1_hex,
-                      breathe: `linear-gradient(90deg, ${config.aura.color1_hex}, #1E293B)`,
-                      colorcycle: "linear-gradient(90deg, #FF2E4C, #FACC15, #2EE59D, #00E5FF, #C892FF)",
-                      strobe: `linear-gradient(90deg, ${config.aura.color1_hex}, #FFFFFF)`,
-                      keypressripple: `linear-gradient(90deg, ${config.aura.color1_hex}, ${config.aura.color2_hex})`,
-                      dualwave: `linear-gradient(90deg, ${config.aura.color1_hex}, ${config.aura.color2_hex})`,
-                      tempgradient: "linear-gradient(90deg, #00E5FF, #FACC15, #FF2E4C)",
-                      ambientsync: tel.live_light_hex ?? "linear-gradient(90deg, #38BDF8, #C084FC)",
-                      audiopulse: `linear-gradient(90deg, ${config.aura.color1_hex}, ${config.aura.color2_hex})`,
-                      heatmap: "linear-gradient(90deg, #00E5FF, #FFB830, #FF2A44)",
-                      gpumode: "linear-gradient(90deg, #2EE59D, #B284FF, #FF2E4C)",
-                      battery: "linear-gradient(90deg, #FF2A44, #FFB830, #2EE59D)",
-                    };
-                    return (
-                      <button
-                        key={m.id}
-                        className={`seg-btn ${active ? "active" : ""}`}
-                        style={{
-                          padding: "7px 9px",
-                          fontSize: 11.5,
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 7,
-                          textAlign: "left",
-                        }}
-                        title={m.desc}
-                        onClick={async () =>
-                          setConfig(await api.setAura({ ...config.aura, accent_sync: false, mode: m.id }))
-                        }
-                      >
-                        <span
-                          style={{
-                            width: 9,
-                            height: 9,
-                            borderRadius: 99,
-                            flexShrink: 0,
-                            background: dotGrad[m.id] ?? "var(--accent)",
-                            boxShadow: active ? "0 0 8px var(--accent)" : "none",
-                          }}
-                        />
-                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {m.label}
-                        </span>
-                      </button>
-                    );
-                  })}
-                  <button
-                    className={`seg-btn ${isAccentSync ? "active" : ""}`}
-                    style={{
-                      padding: "7px 9px",
-                      fontSize: 11.5,
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 7,
-                      textAlign: "left",
-                    }}
-                    title="Automatically picks your live Windows OS accent colour from Windows Personalization"
-                    onClick={async () =>
-                      setConfig(await api.setAura({ ...config.aura, accent_sync: true, mode: "static" }))
-                    }
-                  >
-                    <span
-                      style={{
-                        width: 9,
-                        height: 9,
-                        borderRadius: 99,
-                        flexShrink: 0,
-                        background: caps.windows_accent_hex,
-                      }}
-                    />
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      Windows Accent
-                    </span>
-                  </button>
-                </div>
-
-                {/* Brightness — always shown on one crisp row */}
-                <div className="setting-row">
-                  <div>
-                    <div className="setting-label">Brightness</div>
-                    <div className="setting-desc">Hardware level (0–3) · Synced with Fn+Up / Fn+Down</div>
-                  </div>
-                  <div className="seg-group" style={{ flexWrap: "nowrap" }}>
-                    {[0, 1, 2, 3].map((lvl) => (
-                      <button
-                        key={lvl}
-                        className={`seg-btn ${config.aura.brightness === lvl ? "active" : ""}`}
-                        onClick={async () => setConfig(await api.setAura({ ...config.aura, brightness: lvl }))}
-                      >
-                        {BRIGHTNESS_LABELS[lvl]}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Windows Accent Sync info row */}
-                {isAccentSync && (
-                  <div className="setting-row">
-                    <div>
-                      <div className="setting-label">Live Windows Accent Colour</div>
-                      <div className="setting-desc">
-                        Reads directly from Windows Personalization (DWM AccentColor) and updates your keyboard automatically
-                      </div>
-                    </div>
-                    <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                      <span
-                        style={{
-                          width: 24,
-                          height: 24,
-                          borderRadius: 6,
-                          background: caps.windows_accent_hex,
-                          border: "1px solid var(--border-strong)",
-                          boxShadow: `0 0 12px ${caps.windows_accent_hex}88`,
-                        }}
-                      />
-                      <span style={{ fontSize: 12, fontFamily: "monospace", color: "var(--accent)" }}>
-                        {caps.windows_accent_hex}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Screen Sync live sampled colour row */}
-                {!isAccentSync && mode === "ambientsync" && (
-                  <div className="setting-row">
-                    <div>
-                      <div className="setting-label">Live Screen Colour Sync</div>
-                      <div className="setting-desc">
-                        Samples what is currently showing on your screen (~10 FPS) and smoothly syncs your keyboard backlight
-                      </div>
-                    </div>
-                    <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                      <span
-                        style={{
-                          width: 24,
-                          height: 24,
-                          borderRadius: 6,
-                          background: tel.live_light_hex ?? config.aura.color1_hex,
-                          border: "1px solid var(--border-strong)",
-                          boxShadow: `0 0 14px ${tel.live_light_hex ?? config.aura.color1_hex}99`,
-                          transition: "background 0.15s ease",
-                        }}
-                      />
-                      <span style={{ fontSize: 12, fontFamily: "monospace", color: "var(--accent)" }}>
-                        {tel.live_light_hex ?? "Sampling…"}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Speed — ONLY for animated effects (Breathe, Color Cycle, Strobe, Keypress Ripple, Dual Wave) */}
-                {hasSpeed && (
-                  <div className="setting-row">
-                    <div>
-                      <div className="setting-label">
-                        {mode === "keypressripple"
-                          ? "Ripple Decay Speed"
-                          : mode === "ambientsync"
-                            ? "Colour Smoothing Speed"
-                            : mode === "audiopulse"
-                              ? "Beat Decay Speed"
-                              : "Animation Speed"}
-                      </div>
-                      <div className="setting-desc">
-                        {mode === "keypressripple"
-                          ? "How quickly the Hit colour fades back to Base"
-                          : mode === "ambientsync"
-                            ? "Controls how fast keyboard transitions follow screen changes"
-                            : mode === "audiopulse"
-                              ? "Controls how snappily the Beat peak falls back to Base"
-                              : "Adjusts effect transition tempo"}
-                      </div>
-                    </div>
-                    <div className="seg-group" style={{ flexWrap: "nowrap" }}>
-                      {(["slow", "normal", "fast"] as AuraSpeed[]).map((spd) => (
-                        <button
-                          key={spd}
-                          className={`seg-btn ${config.aura.speed === spd ? "active" : ""}`}
-                          onClick={async () => setConfig(await api.setAura({ ...config.aura, speed: spd }))}
-                        >
-                          {spd[0].toUpperCase() + spd.slice(1)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Single Colour — ONLY for Static, Breathe, Strobe */}
-                {isSingleColor && (
-                  <>
-                    <div className="setting-row">
-                      <div>
-                        <div className="setting-label">Colour</div>
-                        <div className="setting-desc">Solid keyboard backlight colour</div>
-                      </div>
-                      <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                        <span style={{ fontSize: 12, fontFamily: "monospace", color: "var(--text-secondary)" }}>
-                          {config.aura.color1_hex}
-                        </span>
-                        <input
-                          type="color"
-                          value={config.aura.color1_hex}
-                          onChange={async (e) =>
-                            setConfig(
-                              await api.setAura({
-                                ...config.aura,
-                                accent_sync: false,
-                                color1_hex: e.target.value.toUpperCase(),
-                              }),
-                            )
-                          }
-                          style={{ width: 36, height: 28, border: "none", background: "transparent", cursor: "pointer" }}
-                        />
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
-                      {[
-                        { name: "White", hex: "#FFFFFF" },
-                        { name: "Cyan", hex: "#00F0FF" },
-                        { name: "Violet", hex: "#C892FF" },
-                        { name: "Crimson", hex: "#FF2E4C" },
-                        { name: "Amber", hex: "#F29B2E" },
-                        { name: "Emerald", hex: "#2EE59D" },
-                      ].map((p) => (
-                        <button
-                          key={p.name}
-                          className={`seg-btn ${config.aura.color1_hex.toUpperCase() === p.hex ? "active" : ""}`}
-                          style={{ fontSize: 11, padding: "5px 9px", display: "inline-flex", alignItems: "center", gap: 5 }}
-                          onClick={async () =>
-                            setConfig(await api.setAura({ ...config.aura, accent_sync: false, color1_hex: p.hex }))
-                          }
-                        >
-                          <span style={{ width: 8, height: 8, borderRadius: 99, background: p.hex }} />
-                          {p.name}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-
-                {/* Dual Colour — ONLY for Keypress Ripple, Dual Wave, Temp Gradient */}
-                {isDualColor && (
-                  <>
-                    <div className="setting-row">
-                      <div>
-                        <div className="setting-label">{c1Label} & {c2Label} Colours</div>
-                        <div className="setting-desc">{dualDesc}</div>
-                      </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5 }}>
-                          <span>{c1Label}</span>
-                          <input
-                            type="color"
-                            value={config.aura.color1_hex}
-                            onChange={async (e) =>
-                              setConfig(
-                                await api.setAura({
-                                  ...config.aura,
-                                  accent_sync: false,
-                                  color1_hex: e.target.value.toUpperCase(),
-                                }),
-                              )
-                            }
-                            style={{ width: 34, height: 26, border: "none", background: "transparent", cursor: "pointer" }}
-                          />
-                        </label>
-                        <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5 }}>
-                          <span>{c2Label}</span>
-                          <input
-                            type="color"
-                            value={config.aura.color2_hex}
-                            onChange={async (e) =>
-                              setConfig(
-                                await api.setAura({
-                                  ...config.aura,
-                                  accent_sync: false,
-                                  color2_hex: e.target.value.toUpperCase(),
-                                }),
-                              )
-                            }
-                            style={{ width: 34, height: 26, border: "none", background: "transparent", cursor: "pointer" }}
-                          />
-                        </label>
-                      </div>
-                    </div>
-
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
-                      {(mode === "tempgradient"
-                        ? [
-                            { name: "Cyan → Red", c1: "#00E5FF", c2: "#FF2E4C" },
-                            { name: "Emerald → Amber", c1: "#2EE59D", c2: "#FF6B2B" },
-                            { name: "Blue → Magenta", c1: "#2E7BFF", c2: "#FF2A85" },
-                            { name: "White → Red", c1: "#FFFFFF", c2: "#FF2E4C" },
-                          ]
-                        : [
-                            { name: "White → Red", c1: "#FFFFFF", c2: "#FF2E4C" },
-                            { name: "Cyan → Magenta", c1: "#00F0FF", c2: "#FF2A85" },
-                            { name: "Violet → Aqua", c1: "#C892FF", c2: "#5AE6F0" },
-                            { name: "Amber → Ember", c1: "#F29B2E", c2: "#FF4500" },
-                          ]
-                      ).map((p) => (
-                        <button
-                          key={p.name}
-                          className="seg-btn"
-                          style={{ fontSize: 11, padding: "5px 9px" }}
-                          onClick={async () =>
-                            setConfig(
-                              await api.setAura({
-                                ...config.aura,
-                                accent_sync: false,
-                                color1_hex: p.c1,
-                                color2_hex: p.c2,
-                              }),
-                            )
-                          }
-                        >
-                          {p.name}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-
-                {/* Live Audio Pulse Multi-Bar EQ Visualizer */}
-                {!isAccentSync && mode === "audiopulse" && (
-                  <div className="setting-row" style={{ marginTop: 10 }}>
-                    <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-secondary)" }}>
-                      <Volume2 size={14} style={{ color: "var(--accent)" }} /> Live Audio Peak ({tel.audio_peak_pct}%)
-                    </div>
-                    <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 22 }}>
-                      {[0.45, 0.72, 0.95, 1.0, 0.88, 0.78, 0.62, 0.4].map((scale, idx) => {
-                        const h = Math.max(4, Math.round((tel.audio_peak_pct / 100) * 22 * scale));
-                        return (
-                          <span
-                            key={idx}
-                            style={{
-                              width: 6,
-                              height: h,
-                              borderRadius: 99,
-                              background: `linear-gradient(180deg, ${config.aura.color2_hex}, ${config.aura.color1_hex})`,
-                              transition: "height 0.08s linear",
-                            }}
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Live Thermal Ramp Bar (Temp Gradient / CPU Heatmap) */}
-                {!isAccentSync && (mode === "tempgradient" || mode === "heatmap") && (
-                  <div style={{ marginTop: 10 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "var(--text-muted)", marginBottom: 4 }}>
-                      <span>Cool (≤40°C)</span>
-                      <span style={{ color: "var(--accent)", fontWeight: 700 }}>
-                        Live CPU: {tel.cpu_temp_c != null ? `${Math.round(tel.cpu_temp_c)}°C` : "—"}
-                      </span>
-                      <span>Hot (≥88°C)</span>
-                    </div>
-                    <div
-                      style={{
-                        position: "relative",
-                        height: 8,
-                        borderRadius: 99,
-                        background:
-                          mode === "tempgradient"
-                            ? `linear-gradient(90deg, ${config.aura.color1_hex}, ${config.aura.color2_hex})`
-                            : "linear-gradient(90deg, #00E5FF, #FFB830, #FF2A44)",
-                      }}
-                    >
-                      <span
-                        style={{
-                          position: "absolute",
-                          top: -3,
-                          left: `${Math.max(2, Math.min(98, (((tel.cpu_temp_c ?? 50) - 40) / 48) * 100))}%`,
-                          width: 4,
-                          height: 14,
-                          borderRadius: 99,
-                          background: "#FFFFFF",
-                          boxShadow: "0 0 8px rgba(0,0,0,0.9)",
-                          transform: "translateX(-50%)",
-                          transition: "left 0.35s ease",
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* Auto-driven info row — for Color Cycle, Ambient Sync, CPU Heatmap, GPU Mode, Battery */}
-                {(isAutoDriven || (!isAccentSync && mode === "colorcycle")) && (
-                  <div style={{ marginTop: 10, fontSize: 12, color: "var(--text-muted)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <span>
-                      {mode === "colorcycle"
-                        ? "Automatically cycles smoothly across the full RGB spectrum."
-                        : mode === "ambientsync"
-                          ? "Continuously samples the dominant colour on your primary display."
-                          : mode === "heatmap"
-                            ? `Live thermal colour mapping driven by CPU temperature (${tel.cpu_temp_c != null ? `${Math.round(tel.cpu_temp_c)}°C` : "—"}).`
-                            : mode === "gpumode"
-                              ? `Automatically reflects active GPU routing (${config.gpu_mode.toUpperCase()}).`
-                              : `Automatically reflects live battery charge level (${tel.battery_percent ?? "--"}%).`}
-                    </span>
-                    {tel.live_light_hex && mode !== "colorcycle" && (
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontFamily: "monospace", fontSize: 11.5, color: "var(--accent)", flexShrink: 0 }}>
-                        <span style={{ width: 14, height: 14, borderRadius: 4, background: tel.live_light_hex, border: "1px solid var(--border-strong)" }} />
-                        {tel.live_light_hex}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="card">
-                <div className="card-title">
-                  <Keyboard size={15} /> Keyboard Layout & Power States
-                </div>
-
-                <div className="setting-row">
-                  <div>
-                    <div className="setting-label">Light Around Keycaps</div>
-                    <div className="setting-desc">Outer keycap halo glow & translucent WASD emphasis</div>
-                  </div>
-                  <button
-                    className={`toggle ${config.aura.keycap_glow ? "on" : ""}`}
-                    onClick={async () =>
-                      setConfig(await api.setAura({ ...config.aura, keycap_glow: !config.aura.keycap_glow }))
-                    }
-                  />
-                </div>
-
-                <div className="setting-row">
-                  <div>
-                    <div className="setting-label">Full-Size NumPad Layout (TUF A16)</div>
-                    <div className="setting-desc">Show right-side numeric keypad matching physical chassis</div>
-                  </div>
-                  <button
-                    className={`toggle ${config.aura.keyboard_numpad ? "on" : ""}`}
-                    onClick={async () =>
-                      setConfig(await api.setAura({ ...config.aura, keyboard_numpad: !config.aura.keyboard_numpad }))
-                    }
-                  />
-                </div>
-
-                <div className="setting-row">
-                  <div>
-                    <div className="setting-label">ISO Enter Key Layout</div>
-                    <div className="setting-desc">Switch between ANSI (US) and ISO (EU) keyboard preview</div>
-                  </div>
-                  <button
-                    className={`toggle ${config.aura.keyboard_iso ? "on" : ""}`}
-                    onClick={async () =>
-                      setConfig(await api.setAura({ ...config.aura, keyboard_iso: !config.aura.keyboard_iso }))
-                    }
-                  />
-                </div>
-
-                <div className="setting-row">
-                  <div>
-                    <div className="setting-label">Keyboard Light States</div>
-                    <div className="setting-desc">Choose when keyboard illumination stays active</div>
-                  </div>
-                  <div className="seg-group">
-                    {(
-                      [
-                        ["awake_keyboard", "Awake"],
-                        ["boot_keyboard", "Boot"],
-                        ["sleep_keyboard", "Sleep"],
-                      ] as const
-                    ).map(([field, label]) => (
-                      <button
-                        key={field}
-                        className={`seg-btn ${config.aura[field] ? "active" : ""}`}
-                        onClick={async () =>
-                          setConfig(await api.setAura({ ...config.aura, [field]: !config.aura[field] }))
-                        }
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-          );
-        })()}
-
-        {/* ==================== ASUS BIOS & DRIVER UPDATES PAGE ==================== */}
-        {page === "updates" && (() => {
-          const items = updatesReport?.items ?? [];
-          const q = updatesSearch.trim().toLowerCase();
-          const filtered = items.filter((item) => {
-            if (updatesFilter === "outdated" && item.status !== "outdated") return false;
-            if (updatesFilter === "bios" && !item.is_bios) return false;
-            if (updatesFilter === "drivers" && item.is_bios) return false;
-            if (q && !item.title.toLowerCase().includes(q) && !item.category.toLowerCase().includes(q)) return false;
-            return true;
-          });
-
-          return (
-            <div>
-              <div className="page-header">
-                <div>
-                  <h1 className="page-title">Updates</h1>
-                  <div className="page-subtitle">
-                    Spellbook releases and official ASUS BIOS &amp; drivers for {updatesReport?.model_short ?? caps.device_model}.
-                  </div>
-                </div>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button className="seg-btn" onClick={() => void api.openDriversFolder()}>
-                    <FolderOpen size={13} style={{ verticalAlign: "middle", marginRight: 5 }} />
-                    Open Folder
-                  </button>
-                  <button className="seg-btn active" disabled={updatesBusy} onClick={() => void runUpdatesCheck()}>
-                    <RefreshCw size={13} style={{ verticalAlign: "middle", marginRight: 5 }} />
-                    {updatesBusy ? "Checking ASUS…" : "Check Updates"}
-                  </button>
-                </div>
-              </div>
-
-              {/* Spellbook App Self-Updater Card (GitHub Releases) */}
-              <div
-                className="card"
-                style={{
-                  padding: "12px 14px",
-                  marginBottom: 14,
-                  borderColor: appUpdate?.update_available ? "var(--border-strong)" : undefined,
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                    <Sparkles size={16} style={{ color: "var(--accent)", flexShrink: 0 }} />
-                    <div>
-                      <div style={{ fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <span>Spellbook Desktop App</span>
-                        <span
-                          className="status-pill"
-                          style={{
-                            fontSize: 10.5,
-                            color: appUpdate?.update_available ? "#FBBF24" : "#2EE59D",
-                          }}
-                        >
-                          {appUpdate
-                            ? appUpdate.update_available
-                              ? `v${appUpdate.current_version} → v${appUpdate.latest_version} Ready`
-                              : `v${appUpdate.current_version} · Up to Date`
-                            : "v1.2.1"}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
-                        {appUpdate?.update_available
-                          ? `${appUpdate.release_name}${appUpdate.asset_size_bytes ? ` · ${(appUpdate.asset_size_bytes / (1024 * 1024)).toFixed(2)} MB` : ""}${appUpdate.published_at ? ` · Released ${appUpdate.published_at}` : ""}`
-                          : "Checks official GitHub Releases (harsh121e3/spellbook) and applies verified updates in 1 click."}
-                      </div>
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
-                    {appUpdate?.release_url && (
-                      <button
-                        type="button"
-                        className="seg-btn"
-                        style={{ padding: "5px 10px", fontSize: 11.5 }}
-                        onClick={() => void api.openReleasePage(appUpdate.release_url)}
-                      >
-                        Release Notes
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="seg-btn"
-                      style={{ padding: "5px 10px", fontSize: 11.5 }}
-                      disabled={appUpdateChecking || appUpdateInstalling}
-                      onClick={() => void checkForAppUpdate(false)}
-                    >
-                      <RefreshCw size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
-                      {appUpdateChecking ? "Checking…" : "Check App Update"}
-                    </button>
-                    {appUpdate?.update_available && appUpdate.download_url && (
-                      <button
-                        type="button"
-                        className="seg-btn active"
-                        style={{ padding: "5px 12px", fontSize: 11.5 }}
-                        disabled={appUpdateInstalling}
-                        onClick={() => void handleInstallAppUpdate()}
-                      >
-                        <Download size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
-                        {appUpdateInstalling ? "Updating…" : `Update to v${appUpdate.latest_version}`}
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {appUpdateMsg && (
-                  <div
-                    style={{
-                      marginTop: 8,
-                      fontSize: 11.5,
-                      color: appUpdateMsg.ok ? "#2EE59D" : "#FF7D75",
-                    }}
-                  >
-                    {appUpdateMsg.text}
-                  </div>
-                )}
-              </div>
-
-              {/* Summary Metric Banner */}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12, marginBottom: 14 }}>
-                <div className="card" style={{ padding: "12px 14px" }}>
-                  <div style={{ fontSize: 11, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
-                    BIOS Firmware
-                  </div>
-                  <div style={{ fontSize: 20, fontWeight: 800, color: updatesReport?.bios_update_available ? "#FFB830" : "var(--accent)", marginTop: 2 }}>
-                    {updatesReport ? `v${updatesReport.current_bios}` : caps.bios_version}
-                    {updatesReport?.latest_bios && updatesReport.latest_bios !== updatesReport.current_bios
-                      ? ` → v${updatesReport.latest_bios}`
-                      : ""}
-                  </div>
-                  <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-                    {!updatesReport
-                      ? "Scan to check latest BIOS"
-                      : updatesReport.bios_update_available
-                        ? "Newer BIOS update available"
-                        : `Up to date (latest v${updatesReport.latest_bios ?? updatesReport.current_bios})`}
-                  </div>
-                </div>
-
-                <div className="card" style={{ padding: "12px 14px" }}>
-                  <div style={{ fontSize: 11, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
-                    Updates Available
-                  </div>
-                  <div style={{ fontSize: 20, fontWeight: 800, color: (updatesReport?.outdated_count ?? 0) > 0 ? "#FF7D75" : "#2EE59D", marginTop: 2 }}>
-                    {updatesReport ? updatesReport.outdated_count : "—"}
-                  </div>
-                  <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-                    {updatesReport
-                      ? updatesReport.outdated_count > 0
-                        ? "Newer versions ready from *.asus.com"
-                        : "All matched drivers are current"
-                      : "Pending scan"}
-                  </div>
-                </div>
-
-                <div className="card" style={{ padding: "12px 14px" }}>
-                  <div style={{ fontSize: 11, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
-                    Matched & Current
-                  </div>
-                  <div style={{ fontSize: 20, fontWeight: 800, color: "var(--accent-2)", marginTop: 2 }}>
-                    {updatesReport ? `${updatesReport.up_to_date_count} / ${updatesReport.items.length}` : "—"}
-                  </div>
-                  <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-                    Verified via WMI PnP inventory
-                  </div>
-                </div>
-              </div>
-
-              {/* Filter & Search Bar */}
-              <div className="card" style={{ marginBottom: 14, padding: "10px 14px" }}>
-                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                  <div className="seg-group" style={{ flexWrap: "nowrap" }}>
-                    {(
-                      [
-                        { id: "all", label: `All (${items.length})` },
-                        { id: "outdated", label: `Updates (${updatesReport?.outdated_count ?? 0})` },
-                        { id: "bios", label: "BIOS" },
-                        { id: "drivers", label: "Drivers" },
-                      ] as const
-                    ).map((f) => (
-                      <button
-                        key={f.id}
-                        className={`seg-btn ${updatesFilter === f.id ? "active" : ""}`}
-                        onClick={() => setUpdatesFilter(f.id)}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
-                  <input
-                    className="text-input"
-                    style={{ width: 240 }}
-                    placeholder="Filter by driver or category…"
-                    value={updatesSearch}
-                    onChange={(e) => setUpdatesSearch(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              {updatesErr && (
-                <div className="card" style={{ marginBottom: 14, borderColor: "#C42B1C", color: "#FF7D75", fontSize: 12.5 }}>
-                  {updatesErr}
-                </div>
-              )}
-
-              {updatesBusy && !updatesReport ? (
-                <div className="card" style={{ textAlign: "center", padding: "32px 16px", color: "var(--text-muted)" }}>
-                  Querying official ASUS support servers & scanning installed Windows drivers…
-                </div>
-              ) : filtered.length === 0 ? (
-                <div className="card" style={{ textAlign: "center", padding: "28px 16px", color: "var(--text-muted)" }}>
-                  {updatesReport
-                    ? "No packages match this filter."
-                    : "Click Check Updates above to scan official ASUS BIOS & drivers."}
-                </div>
-              ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  {filtered.map((item) => {
-                    const isDl = downloadingId === item.id;
-                    const badgeColor =
-                      item.status === "outdated"
-                        ? "#FF7D75"
-                        : item.status === "up_to_date"
-                          ? "#2EE59D"
-                          : "var(--text-muted)";
-                    const badgeLabel =
-                      item.status === "outdated"
-                        ? "Update Available"
-                        : item.status === "up_to_date"
-                          ? "Up to Date"
-                          : "Optional / Not Installed";
-
-                    return (
-                      <div
-                        key={item.id}
-                        className="card"
-                        style={{
-                          padding: "11px 14px",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 12,
-                          borderColor: item.status === "outdated" ? "var(--accent)" : undefined,
-                        }}
-                      >
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                            <span className="status-pill" style={{ fontSize: 10, padding: "2px 7px" }}>
-                              {item.category}
-                            </span>
-                            <span style={{ fontWeight: 700, fontSize: 13 }}>{item.title}</span>
-                            <span
-                              style={{
-                                fontSize: 10.5,
-                                fontWeight: 700,
-                                color: badgeColor,
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 4,
-                              }}
-                            >
-                              {item.status === "up_to_date" && <CheckCircle2 size={12} />}
-                              {badgeLabel}
-                            </span>
-                          </div>
-                          <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 4, display: "flex", gap: 12, flexWrap: "wrap" }}>
-                            <span>
-                              Latest: <strong style={{ color: "var(--text-primary)", fontFamily: "monospace" }}>{item.latest_version}</strong>
-                            </span>
-                            {item.installed_version && (
-                              <span>
-                                Installed: <strong style={{ fontFamily: "monospace" }}>{item.installed_version}</strong>
-                              </span>
-                            )}
-                            {item.release_date && <span>Released {item.release_date}</span>}
-                            {item.file_size && <span>{item.file_size}</span>}
-                          </div>
-                        </div>
-
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                          {item.downloaded_path ? (
-                            <button
-                              className="seg-btn active"
-                              onClick={() => void api.openDownloadedUpdate(item.downloaded_path!)}
-                            >
-                              Run Installer
-                            </button>
-                          ) : (
-                            <button
-                              className={`seg-btn ${item.status === "outdated" ? "active" : ""}`}
-                              disabled={isDl}
-                              onClick={async () => {
-                                setDownloadingId(item.id);
-                                setUpdatesErr(null);
-                                try {
-                                  const savedPath = await api.downloadAsusUpdate(item.download_url);
-                                  setUpdatesReport((prev) =>
-                                    prev
-                                      ? {
-                                          ...prev,
-                                          items: prev.items.map((x) =>
-                                            x.id === item.id ? { ...x, downloaded_path: savedPath } : x,
-                                          ),
-                                        }
-                                      : prev,
-                                  );
-                                } catch (err) {
-                                  setUpdatesErr(String(err));
-                                } finally {
-                                  setDownloadingId(null);
-                                }
-                              }}
-                            >
-                              <Download size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
-                              {isDl ? "Downloading…" : "Download"}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          );
-        })()}
+        {/* ==================== UPDATES & IN-APP RELEASE NOTES PAGE ==================== */}
+        {page === "updates" && (
+          <UpdatesView
+            caps={caps}
+            appUpdate={appUpdate}
+            appUpdateChecking={appUpdateChecking}
+            appUpdateInstalling={appUpdateInstalling}
+            appUpdateMsg={appUpdateMsg}
+            updatesReport={updatesReport}
+            updatesBusy={updatesBusy}
+            updatesErr={updatesErr}
+            updatesFilter={updatesFilter}
+            updatesSearch={updatesSearch}
+            downloadingId={downloadingId}
+            onCheckAppUpdate={checkForAppUpdate}
+            onInstallAppUpdate={handleInstallAppUpdate}
+            onRunUpdatesCheck={runUpdatesCheck}
+            onSetUpdatesFilter={setUpdatesFilter}
+            onSetUpdatesSearch={setUpdatesSearch}
+            onSetDownloadingId={setDownloadingId}
+            onSetUpdatesErr={setUpdatesErr}
+            onSetUpdatesReport={setUpdatesReport}
+          />
+        )}
 
         {/* ==================== FLUID SUB-TABBED SETTINGS PAGE (ZERO CLUTTER) ==================== */}
         {page === "settings" && (
@@ -3504,15 +2592,15 @@ export function App() {
 
               return (
               <div style={{ display: "grid", gap: 14 }}>
-                {/* HOME DASHBOARD LAYOUT SWITCHER (2 REFINED COMPOSITIONS) */}
+                {/* HOME DASHBOARD LAYOUT SWITCHER (4 DISTINCT ARCHETYPES) */}
                 <div className="card">
                   <div className="card-title" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
                       <LayoutGrid size={15} style={{ color: "var(--accent)" }} />
-                      Home Dashboard Layout
+                      Home Dashboard Layout (4 Styles)
                     </span>
                     <span style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 500 }}>
-                      Works seamlessly with every built-in &amp; custom theme
+                      Works seamlessly with every built-in, custom &amp; random theme
                     </span>
                   </div>
 
@@ -3523,18 +2611,37 @@ export function App() {
                           id: "classic" as HomeLayout,
                           title: "Arcane Altar",
                           badge: "Classic",
-                          desc: "Symmetric dual CPU/GPU dials flanking the animated Code Mage centerpiece, horizontal dock & wide thermal chart.",
+                          desc: "Dual CPU/GPU dials flanking the animated Code Mage centerpiece, horizontal dock & wide thermal wave.",
                         },
                         {
                           id: "focus" as HomeLayout,
                           title: "G-Helper Focus",
                           badge: "Minimal",
-                          desc: "Calm, centered G-Helper-inspired command deck with compact Code Mage header, 2×2 hardware grid & clean vitals.",
+                          desc: "Calm, centered minimal command deck with compact Mage header, symmetric 2×2 hardware grid & clean vitals.",
+                        },
+                        {
+                          id: "grimoire" as HomeLayout,
+                          title: "Fantasy Grimoire",
+                          badge: "Fantasy",
+                          desc: "Open 2-page RPG spellbook with filigree corners, crowned Mage sanctuary, RPG vitality/mana bars & seals.",
+                        },
+                        {
+                          id: "cyber" as HomeLayout,
+                          title: "Cyber Cockpit",
+                          badge: "Futuristic",
+                          desc: "Chamfered aerospace HUD visor, holo-framed Mage, 4 digital telemetry cells & stacked 01–04 command rails.",
                         },
                       ]
                     ).map((opt) => {
+                      const rawL = (config.home_layout ?? "classic") as string;
                       const currentNormalized: HomeLayout =
-                        (config.home_layout ?? "classic") === "classic" ? "classic" : "focus";
+                        rawL === "grimoire"
+                          ? "grimoire"
+                          : rawL === "cyber"
+                            ? "cyber"
+                            : rawL === "classic"
+                              ? "classic"
+                              : "focus";
                       const active = currentNormalized === opt.id;
                       return (
                         <button
@@ -3571,6 +2678,38 @@ export function App() {
                                 <rect x="8" y="41" width="80" height="12" rx="4" fill="var(--border-strong)" opacity="0.42" />
                                 <rect x="92" y="41" width="80" height="12" rx="4" fill="var(--border-strong)" opacity="0.42" />
                                 <rect x="8" y="55" width="164" height="6" rx="2.5" fill="var(--accent)" fillOpacity="0.24" />
+                              </svg>
+                            )}
+                            {opt.id === "grimoire" && (
+                              <svg viewBox="0 0 180 64" width="100%" height="100%" aria-hidden="true">
+                                <rect x="6" y="4" width="66" height="56" rx="6" fill="var(--accent)" fillOpacity="0.14" stroke="var(--accent)" strokeWidth="1.2" />
+                                <circle cx="39" cy="20" r="10" fill="none" stroke="var(--accent)" strokeWidth="1.4" strokeDasharray="3 2" />
+                                <circle cx="39" cy="20" r="6" fill="var(--accent-2)" fillOpacity="0.45" />
+                                <rect x="14" y="35" width="50" height="4" rx="2" fill="var(--accent)" opacity="0.7" />
+                                <rect x="14" y="42" width="42" height="4" rx="2" fill="var(--accent-2)" opacity="0.6" />
+                                <rect x="14" y="49" width="46" height="4" rx="2" fill="var(--border-strong)" opacity="0.65" />
+                                <rect x="78" y="4" width="96" height="56" rx="6" fill="var(--border-strong)" fillOpacity="0.22" stroke="var(--border-strong)" strokeWidth="1" />
+                                <rect x="85" y="10" width="26" height="10" rx="3" fill="var(--accent)" fillOpacity="0.34" />
+                                <rect x="114" y="10" width="26" height="10" rx="3" fill="var(--border-strong)" opacity="0.55" />
+                                <rect x="143" y="10" width="25" height="10" rx="3" fill="var(--border-strong)" opacity="0.55" />
+                                <rect x="85" y="24" width="83" height="12" rx="3" fill="var(--border-strong)" opacity="0.45" />
+                                <rect x="85" y="40" width="83" height="15" rx="3" fill="var(--accent-2)" fillOpacity="0.24" />
+                              </svg>
+                            )}
+                            {opt.id === "cyber" && (
+                              <svg viewBox="0 0 180 64" width="100%" height="100%" aria-hidden="true">
+                                <polygon points="6,8 12,4 174,4 174,17 168,21 6,21" fill="var(--accent)" fillOpacity="0.16" stroke="var(--accent)" strokeWidth="1.1" />
+                                <rect x="12" y="8" width="10" height="9" fill="var(--accent-2)" fillOpacity="0.5" />
+                                <rect x="74" y="7" width="22" height="11" fill="var(--border-strong)" opacity="0.65" />
+                                <rect x="99" y="7" width="22" height="11" fill="var(--accent-2)" opacity="0.45" />
+                                <rect x="124" y="7" width="22" height="11" fill="var(--border-strong)" opacity="0.65" />
+                                <rect x="149" y="7" width="21" height="11" fill="var(--border-strong)" opacity="0.65" />
+                                <polygon points="6,25 94,25 94,55 88,60 6,60" fill="var(--accent-2)" fillOpacity="0.16" stroke="var(--border-strong)" strokeWidth="1" />
+                                <polyline points="12,46 30,42 46,48 64,34 86,38" fill="none" stroke="var(--accent)" strokeWidth="1.8" />
+                                <rect x="99" y="25" width="75" height="8" fill="var(--accent)" fillOpacity="0.34" />
+                                <rect x="99" y="35" width="75" height="7" fill="var(--border-strong)" opacity="0.55" />
+                                <rect x="99" y="44" width="75" height="7" fill="var(--border-strong)" opacity="0.5" />
+                                <rect x="99" y="53" width="75" height="7" fill="var(--border-strong)" opacity="0.45" />
                               </svg>
                             )}
                           </div>
@@ -4989,7 +4128,7 @@ export function App() {
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <span className="status-pill">
-                          Spellbook v{appUpdate?.current_version ?? "1.2.1"}
+                          Spellbook v{appUpdate?.current_version ?? "1.2.2"}
                         </span>
                         <button
                           type="button"

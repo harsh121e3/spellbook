@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Sparkles, Waves } from "lucide-react";
 import type { AuraConfig, GpuMode } from "../types";
 
 interface KeyDef {
@@ -109,7 +110,6 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
   return [(rp + m) * 255, (gp + m) * 255, (bp + m) * 255];
 }
 
-/** Ensures LED preview glow & keycap legends stay crisp and readable even when Screen Sync samples a dark colour. */
 function liftDisplayRgb([r, g, b]: [number, number, number]): [number, number, number] {
   const peak = Math.max(r, g, b);
   if (peak < 16) return [120, 190, 240];
@@ -121,9 +121,11 @@ function liftDisplayRgb([r, g, b]: [number, number, number]): [number, number, n
 }
 
 interface RippleOrigin {
+  id: number;
   row: number;
   col: number;
   ts: number;
+  sweep?: boolean;
 }
 
 export function KeyboardPreview({
@@ -144,17 +146,35 @@ export function KeyboardPreview({
   windowsAccentHex?: string;
 }) {
   const [tick, setTick] = useState(0);
-  const [ripple, setRipple] = useState<RippleOrigin | null>(null);
+  const [ripples, setRipples] = useState<RippleOrigin[]>([]);
   const [pressedCodes, setPressedCodes] = useState<Record<string, number>>({});
+  const [hoverTrails, setHoverTrails] = useState<Record<string, number>>({});
+  const [hoverTrailEnabled, setHoverTrailEnabled] = useState(true);
+  const [lastKeyLabel, setLastKeyLabel] = useState<string | null>(null);
+  const isPointerDownRef = useRef(false);
+  const nextRippleIdRef = useRef(1);
 
+  const spawnRipple = useCallback((row: number, col: number, label?: string, sweep = false) => {
+    const now = performance.now();
+    const id = nextRippleIdRef.current++;
+    if (label) setLastKeyLabel(label);
+    setRipples((prev) => [...prev.filter((r) => now - r.ts < 1200).slice(-5), { id, row, col, ts: now, sweep }]);
+  }, []);
+
+  const triggerSweepWave = useCallback(() => {
+    spawnRipple(2.5, -1, "WAVE PULSE", true);
+  }, [spawnRipple]);
+
+  // Smooth 24-30 FPS animation tick when any dynamic effect, ripple, or hover trail is active
   useEffect(() => {
-    const needsTick =
-      ripple !== null ||
+    const hasActivity =
+      ripples.length > 0 ||
       Object.keys(pressedCodes).length > 0 ||
+      Object.keys(hoverTrails).length > 0 ||
       (aura.brightness > 0 &&
         !aura.accent_sync &&
-        ["keypressripple", "dualwave", "breathe", "colorcycle", "rainbow", "strobe"].includes(aura.mode));
-    if (!needsTick) return;
+        ["keypressripple", "dualwave", "breathe", "colorcycle", "rainbow", "strobe", "audiopulse", "tempgradient", "heatmap"].includes(aura.mode));
+    if (!hasActivity) return;
     const id = window.setInterval(() => {
       setTick((t) => t + 1);
       const now = performance.now();
@@ -162,18 +182,42 @@ export function KeyboardPreview({
         let changed = false;
         const next: Record<string, number> = {};
         for (const [k, ts] of Object.entries(prev)) {
-          if (now - ts < 380) next[k] = ts;
+          if (now - ts < 360) next[k] = ts;
           else changed = true;
         }
         return changed ? next : prev;
       });
-    }, 55);
+      setHoverTrails((prev) => {
+        let changed = false;
+        const next: Record<string, number> = {};
+        for (const [k, ts] of Object.entries(prev)) {
+          if (now - ts < 480) next[k] = ts;
+          else changed = true;
+        }
+        return changed ? next : prev;
+      });
+      setRipples((prev) => {
+        const filtered = prev.filter((r) => now - r.ts < (r.sweep ? 1450 : 1050));
+        return filtered.length === prev.length ? prev : filtered;
+      });
+    }, 42);
     return () => window.clearInterval(id);
-  }, [aura.brightness, aura.accent_sync, aura.mode, ripple, pressedCodes]);
+  }, [aura.brightness, aura.accent_sync, aura.mode, ripples.length, pressedCodes, hoverTrails]);
 
-  // Live physical keypress visualizer works across ALL modes!
+  // Global pointer release tracking for drag-paint waves
+  useEffect(() => {
+    const onUp = () => {
+      isPointerDownRef.current = false;
+    };
+    window.addEventListener("pointerup", onUp);
+    return () => window.removeEventListener("pointerup", onUp);
+  }, []);
+
+  // Physical keyboard live visualizer works across ALL modes!
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
       const now = performance.now();
       if (e.code) {
         setPressedCodes((prev) => ({ ...prev, [e.code]: now }));
@@ -181,138 +225,205 @@ export function KeyboardPreview({
       for (let r = 0; r < MAIN_ROWS.length; r++) {
         const c = MAIN_ROWS[r].findIndex((k) => k.code === e.code);
         if (c >= 0) {
-          setRipple({ row: r, col: c, ts: now });
+          spawnRipple(r, c, MAIN_ROWS[r][c].label);
           return;
         }
       }
       for (let r = 0; r < NUMPAD_ROWS.length; r++) {
         const c = NUMPAD_ROWS[r].findIndex((k) => k.code === e.code);
         if (c >= 0) {
-          setRipple({ row: r, col: c + 14, ts: now });
+          spawnRipple(r, c + 14, NUMPAD_ROWS[r][c].label);
           return;
         }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [spawnRipple]);
 
   const now = performance.now();
-  const speedMult = aura.speed === "fast" ? 1.8 : aura.speed === "slow" ? 0.55 : 1;
-  const phase = (tick * 0.09 * speedMult) % (Math.PI * 2);
+  const speedMult = aura.speed === "fast" ? 1.85 : aura.speed === "slow" ? 0.55 : 1;
+  const phase = (tick * 0.095 * speedMult) % (Math.PI * 2);
 
-  const keyRgb = (row: number, col: number): [number, number, number] => {
-    if (aura.brightness === 0) return [90, 100, 118];
-    if (aura.accent_sync) return liftDisplayRgb(hexToRgb(windowsAccentHex || aura.color1_hex));
-    const c1 = hexToRgb(aura.color1_hex);
-    const c2 = hexToRgb(aura.color2_hex);
-
-    switch (aura.mode) {
-      case "keypressripple": {
-        if (!ripple) return liftDisplayRgb(c1);
-        const dt = (now - ripple.ts) / (aura.speed === "fast" ? 360 : aura.speed === "slow" ? 950 : 620);
-        if (dt > 1.35) return liftDisplayRgb(c1);
-        const dist = Math.hypot(row - ripple.row, (col - ripple.col) * 0.72);
-        const waveFront = dt * 8.5;
-        const ringHit = Math.exp(-Math.pow(dist - waveFront, 2) / 2.6) * Math.max(0, 1 - dt * 0.75);
-        return liftDisplayRgb(mixRgb(c1, c2, ringHit));
-      }
-      case "dualwave": {
-        const t = 0.5 + 0.5 * Math.sin(phase - col * 0.35 - row * 0.2);
-        return liftDisplayRgb(mixRgb(c1, c2, t));
-      }
-      case "tempgradient": {
-        const t = Math.max(0, Math.min(1, ((cpuTempC ?? 52) - 40) / 48));
-        return liftDisplayRgb(mixRgb(c1, c2, t));
-      }
-      case "heatmap": {
-        const t = Math.max(0, Math.min(1, ((cpuTempC ?? 52) - 40) / 48));
-        return t <= 0.5
-          ? mixRgb([0, 229, 255], [255, 184, 48], t * 2)
-          : mixRgb([255, 184, 48], [255, 42, 68], (t - 0.5) * 2);
-      }
-      case "gpumode": {
-        switch (gpuMode) {
-          case "eco":
-            return [46, 229, 157];
-          case "optimized":
-            return [178, 132, 255];
-          case "ultimate":
-            return [255, 46, 76];
-          default:
-            return [0, 229, 255];
-        }
-      }
-      case "battery": {
-        const p = Math.max(0, Math.min(100, batteryPct ?? 80)) / 100;
-        return p <= 0.5
-          ? mixRgb([255, 42, 68], [255, 184, 48], p * 2)
-          : mixRgb([255, 184, 48], [46, 229, 157], (p - 0.5) * 2);
-      }
-      case "ambientsync": {
-        return liftDisplayRgb(hexToRgb(liveLightHex ?? aura.color1_hex));
-      }
-      case "audiopulse": {
-        const level = Math.max(0, Math.min(1, (audioPeakPct ?? 0) / 100));
-        return liftDisplayRgb(mixRgb(c1, c2, level));
-      }
-      case "breathe": {
-        const t = 0.28 + 0.72 * (0.5 + 0.5 * Math.sin(phase));
-        const lifted = liftDisplayRgb(c1);
-        return mixRgb([28, 32, 46], lifted, t);
-      }
-      case "colorcycle": {
-        const hue = ((tick * 4 * speedMult) % 360 + 360) % 360;
-        return hslToRgb(hue, 0.9, 0.64);
-      }
-      case "rainbow": {
-        const hue = ((tick * 4 * speedMult + col * 18) % 360 + 360) % 360;
-        return hslToRgb(hue, 0.9, 0.62);
-      }
-      case "strobe": {
-        return Math.sin(phase * 3) > 0 ? liftDisplayRgb(c1) : [36, 40, 56];
-      }
-      default:
-        return liftDisplayRgb(c1);
+  // Computes expanding multi-ripple energy intensity at (row, col)
+  const rippleEnergyAt = (row: number, col: number): number => {
+    if (ripples.length === 0) return 0;
+    const duration = aura.speed === "fast" ? 420 : aura.speed === "slow" ? 960 : 660;
+    let peak = 0;
+    for (const rp of ripples) {
+      const dur = rp.sweep ? 1100 : duration;
+      const dt = (now - rp.ts) / dur;
+      if (dt < 0 || dt > 1.35) continue;
+      const dist = rp.sweep ? Math.abs(col - (dt * 20 - 1)) : Math.hypot(row - rp.row, (col - rp.col) * 0.68);
+      const waveFront = rp.sweep ? 0 : dt * 9.8;
+      const spread = rp.sweep ? 3.2 : 2.3;
+      const energy = Math.exp(-Math.pow(dist - waveFront, 2) / spread) * Math.max(0, 1 - dt * 0.72);
+      if (energy > peak) peak = energy;
     }
+    return peak;
   };
 
-  // Sample deck ambient glow colour from center key
-  const ambientRgb = keyRgb(2, 7);
-  const deckGlowCss = rgbStr(ambientRgb[0], ambientRgb[1], ambientRgb[2], aura.brightness === 0 ? 0.04 : 0.14 + aura.brightness * 0.06);
-  const brightFactor = aura.brightness === 0 ? 0 : 0.48 + aura.brightness * 0.18;
+  const keyRgb = (row: number, col: number, keyId: string): { rgb: [number, number, number]; boost: number } => {
+    if (aura.brightness === 0) return { rgb: [90, 100, 118], boost: 0 };
+    const c1 = hexToRgb(aura.color1_hex);
+    const c2 = hexToRgb(aura.color2_hex);
+    const rpEnergy = rippleEnergyAt(row, col);
+    const hoverTs = hoverTrails[keyId];
+    const hoverEnergy = hoverTs ? Math.max(0, 1 - (now - hoverTs) / 480) : 0;
+
+    let base: [number, number, number];
+    if (aura.accent_sync) {
+      base = liftDisplayRgb(hexToRgb(windowsAccentHex || aura.color1_hex));
+    } else {
+      switch (aura.mode) {
+        case "keypressripple": {
+          base = liftDisplayRgb(mixRgb(c1, c2, Math.min(1, rpEnergy * 1.15)));
+          break;
+        }
+        case "dualwave": {
+          const t = 0.5 + 0.5 * Math.sin(phase - col * 0.34 - row * 0.22);
+          base = liftDisplayRgb(mixRgb(c1, c2, t));
+          break;
+        }
+        case "tempgradient": {
+          const t = Math.max(0, Math.min(1, ((cpuTempC ?? 52) - 40) / 48));
+          const shimmer = 0.06 * Math.sin(phase + col * 0.4);
+          base = liftDisplayRgb(mixRgb(c1, c2, Math.max(0, Math.min(1, t + shimmer))));
+          break;
+        }
+        case "heatmap": {
+          const t = Math.max(0, Math.min(1, ((cpuTempC ?? 52) - 40) / 48));
+          base =
+            t <= 0.5
+              ? mixRgb([0, 229, 255], [255, 184, 48], t * 2)
+              : mixRgb([255, 184, 48], [255, 42, 68], (t - 0.5) * 2);
+          break;
+        }
+        case "gpumode": {
+          base =
+            gpuMode === "eco"
+              ? [46, 229, 157]
+              : gpuMode === "optimized"
+                ? [178, 132, 255]
+                : gpuMode === "ultimate"
+                  ? [255, 46, 76]
+                  : [0, 229, 255];
+          break;
+        }
+        case "battery": {
+          const p = Math.max(0, Math.min(100, batteryPct ?? 80)) / 100;
+          base =
+            p <= 0.5
+              ? mixRgb([255, 42, 68], [255, 184, 48], p * 2)
+              : mixRgb([255, 184, 48], [46, 229, 157], (p - 0.5) * 2);
+          break;
+        }
+        case "ambientsync": {
+          base = liftDisplayRgb(hexToRgb(liveLightHex ?? aura.color1_hex));
+          break;
+        }
+        case "audiopulse": {
+          const peak = Math.max(0.08, Math.min(1, (audioPeakPct ?? 0) / 100));
+          const distCenter = Math.abs(col - 7.5) / 8.5;
+          const wave = Math.max(0, Math.min(1, peak * 1.25 - distCenter * 0.55 + 0.1 * Math.sin(phase + col * 0.5)));
+          base = liftDisplayRgb(mixRgb(c1, c2, wave));
+          break;
+        }
+        case "breathe": {
+          const t = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(phase));
+          base = mixRgb([26, 30, 44], liftDisplayRgb(c1), t);
+          break;
+        }
+        case "colorcycle":
+        case "rainbow": {
+          const hue = ((tick * 4.5 * speedMult + col * 14 + row * 8) % 360 + 360) % 360;
+          base = hslToRgb(hue, 0.92, 0.63);
+          break;
+        }
+        case "strobe": {
+          base = Math.sin(phase * 3) > 0 ? liftDisplayRgb(c1) : [36, 40, 56];
+          break;
+        }
+        default: {
+          base = liftDisplayRgb(c1);
+          break;
+        }
+      }
+    }
+
+    // Reactive shockwave & hover plasma overlay works interactively across EVERY mode!
+    const flareColor: [number, number, number] =
+      aura.mode === "keypressripple" ? liftDisplayRgb(c2) : mixRgb(liftDisplayRgb(c2), [255, 255, 255], 0.45);
+    const interactiveBoost = Math.min(1, rpEnergy * 0.9 + hoverEnergy * 0.65);
+    const finalRgb = interactiveBoost > 0.03 ? mixRgb(base, flareColor, interactiveBoost * 0.72) : base;
+    return { rgb: finalRgb, boost: interactiveBoost };
+  };
+
+  const ambientRgb = keyRgb(2, 7, "center").rgb;
+  const ambientRightRgb = keyRgb(2, 14, "right").rgb;
+  const deckGlowCss = rgbStr(
+    ambientRgb[0],
+    ambientRgb[1],
+    ambientRgb[2],
+    aura.brightness === 0 ? 0.04 : 0.18 + aura.brightness * 0.08,
+  );
+  const deckGlowRightCss = rgbStr(
+    ambientRightRgb[0],
+    ambientRightRgb[1],
+    ambientRightRgb[2],
+    aura.brightness === 0 ? 0.02 : 0.14 + aura.brightness * 0.07,
+  );
+  const brightFactor = aura.brightness === 0 ? 0 : 0.5 + aura.brightness * 0.2;
 
   const renderKey = (k: KeyDef, rIdx: number, kIdx: number, colOffset = 0) => {
-    const rgb = keyRgb(rIdx, kIdx + colOffset);
+    const keyId = `${rIdx}-${kIdx}-${colOffset}`;
+    const { rgb, boost } = keyRgb(rIdx, kIdx + colOffset, keyId);
     const isPressed = Boolean(k.code && pressedCodes[k.code]);
     const activeRgb: [number, number, number] = isPressed ? [255, 255, 255] : rgb;
-    const borderCol = aura.brightness === 0 ? "rgba(148, 163, 184, 0.26)" : rgbStr(activeRgb[0], activeRgb[1], activeRgb[2], 0.88);
-    // Keep keycap legends permanently crisp by blending light white into the RGB hue!
-    const legendRgb = mixRgb([242, 246, 255], activeRgb, 0.52);
-    const textCol = aura.brightness === 0 ? "rgba(203, 213, 225, 0.62)" : rgbStr(legendRgb[0], legendRgb[1], legendRgb[2], 0.98);
-    const glowCol = rgbStr(activeRgb[0], activeRgb[1], activeRgb[2], aura.keycap_glow ? 0.58 * brightFactor : 0.22 * brightFactor);
-    const innerTint = rgbStr(activeRgb[0], activeRgb[1], activeRgb[2], k.wasd ? 0.22 : 0.09);
+    const borderCol =
+      aura.brightness === 0
+        ? "rgba(148, 163, 184, 0.25)"
+        : rgbStr(activeRgb[0], activeRgb[1], activeRgb[2], Math.min(1, 0.78 + boost * 0.22));
+    const legendRgb = mixRgb([245, 248, 255], activeRgb, 0.48);
+    const textCol =
+      aura.brightness === 0
+        ? "rgba(203, 213, 225, 0.62)"
+        : rgbStr(legendRgb[0], legendRgb[1], legendRgb[2], 0.99);
+    const glowStrength = (aura.keycap_glow ? 0.62 : 0.24) * brightFactor + boost * 0.42;
+    const glowCol = rgbStr(activeRgb[0], activeRgb[1], activeRgb[2], Math.min(0.95, glowStrength));
+    const innerTint = rgbStr(activeRgb[0], activeRgb[1], activeRgb[2], (k.wasd ? 0.26 : 0.1) + boost * 0.26);
     const isIsoEnter = aura.keyboard_iso && k.label === "ENTER";
 
     return (
       <div
-        key={`${rIdx}-${kIdx}-${colOffset}`}
-        onClick={() => setRipple({ row: rIdx, col: kIdx + colOffset, ts: performance.now() })}
+        key={keyId}
+        onPointerDown={() => {
+          isPointerDownRef.current = true;
+          spawnRipple(rIdx, kIdx + colOffset, k.label);
+        }}
+        onPointerEnter={() => {
+          if (hoverTrailEnabled) {
+            setHoverTrails((prev) => ({ ...prev, [keyId]: performance.now() }));
+          }
+          if (isPointerDownRef.current) {
+            spawnRipple(rIdx, kIdx + colOffset, k.label);
+          }
+        }}
         style={{
           flex: k.w ?? 1,
-          height: 31,
-          borderRadius: isIsoEnter ? "5px 5px 9px 5px" : 6,
+          height: 32,
+          borderRadius: isIsoEnter ? "5px 5px 10px 5px" : 6,
           background: isPressed
-            ? rgbStr(activeRgb[0], activeRgb[1], activeRgb[2], 0.35)
+            ? rgbStr(activeRgb[0], activeRgb[1], activeRgb[2], 0.42)
             : k.wasd
-              ? `linear-gradient(180deg, rgba(255,255,255,0.22) 0%, ${innerTint} 100%)`
-              : `linear-gradient(180deg, rgba(24, 28, 40, 0.96) 0%, rgba(12, 14, 22, 0.98) 100%)`,
+              ? `linear-gradient(180deg, rgba(255,255,255,0.24) 0%, ${innerTint} 100%)`
+              : `linear-gradient(180deg, rgba(25, 30, 44, 0.96) 0%, ${innerTint} 100%)`,
           border: `1.25px solid ${borderCol}`,
           boxShadow:
             aura.brightness === 0
               ? "inset 0 1px 0 rgba(255,255,255,0.06)"
-              : aura.keycap_glow
-                ? `0 0 ${Math.round(7 * brightFactor + 4)}px ${glowCol}, inset 0 0 ${k.wasd ? 10 : 5}px ${innerTint}, inset 0 1px 0 rgba(255,255,255,0.14)`
+              : aura.keycap_glow || boost > 0.15
+                ? `0 0 ${Math.round(8 * brightFactor + 5 + boost * 10)}px ${glowCol}, inset 0 0 ${k.wasd ? 11 : 6}px ${innerTint}, inset 0 1px 0 rgba(255,255,255,0.16)`
                 : `inset 0 1px 0 rgba(255,255,255,0.1)`,
           display: "grid",
           placeItems: "center",
@@ -320,10 +431,15 @@ export function KeyboardPreview({
           fontWeight: k.wasd ? 800 : 700,
           letterSpacing: "0.02em",
           color: textCol,
-          textShadow: aura.brightness > 0 ? `0 0 8px ${glowCol}` : "none",
+          textShadow: aura.brightness > 0 ? `0 0 9px ${glowCol}` : "none",
           cursor: "pointer",
-          transform: isPressed ? "translateY(1px) scale(0.96)" : "none",
-          transition: "border-color 0.07s linear, transform 0.06s ease",
+          transform: isPressed
+            ? "translateY(2px) scale(0.94)"
+            : boost > 0.45
+              ? "translateY(-1px) scale(1.02)"
+              : "none",
+          transition: "transform 0.08s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.06s linear",
+          userSelect: "none",
         }}
       >
         {k.label}
@@ -335,42 +451,81 @@ export function KeyboardPreview({
     <div
       className="card"
       style={{
-        background: "linear-gradient(180deg, rgba(16, 19, 30, 0.95) 0%, rgba(9, 11, 18, 0.98) 100%)",
-        border: `1.5px solid ${aura.brightness === 0 ? "var(--border-subtle)" : rgbStr(ambientRgb[0], ambientRgb[1], ambientRgb[2], 0.45)}`,
+        background: "linear-gradient(180deg, rgba(14, 17, 27, 0.96) 0%, rgba(8, 10, 17, 0.99) 100%)",
+        border: `1.5px solid ${aura.brightness === 0 ? "var(--border-subtle)" : rgbStr(ambientRgb[0], ambientRgb[1], ambientRgb[2], 0.5)}`,
         boxShadow:
           aura.brightness === 0
             ? "none"
-            : `0 10px 34px rgba(0,0,0,0.45), inset 0 0 42px ${deckGlowCss}`,
+            : `0 12px 38px rgba(0,0,0,0.48), inset 0 0 48px ${deckGlowCss}`,
         position: "relative",
         overflow: "hidden",
         padding: "14px 18px 16px",
       }}
     >
-      {/* Ambient RGB under-keycap chassis aura */}
+      {/* Dual-zone dynamic RGB chassis underglow aura */}
       {aura.brightness > 0 && (
         <div
           style={{
             position: "absolute",
-            inset: "30px 18px 14px",
-            borderRadius: 12,
-            background: `radial-gradient(ellipse at 50% 50%, ${deckGlowCss} 0%, transparent 74%)`,
-            filter: "blur(14px)",
+            inset: "28px 16px 12px",
+            borderRadius: 14,
+            background: `radial-gradient(ellipse at 32% 52%, ${deckGlowCss} 0%, transparent 66%), radial-gradient(ellipse at 72% 52%, ${deckGlowRightCss} 0%, transparent 66%)`,
+            filter: "blur(16px)",
             pointerEvents: "none",
+            transition: "background 0.14s linear",
           }}
         />
       )}
 
-      {/* Top TUF deck bar: 4 dedicated macro keys + live RGB telemetry & power LEDs */}
-      <div style={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, gap: 10, flexWrap: "wrap" }}>
+      {/* Top interactive TUF deck bar */}
+      <div
+        style={{
+          position: "relative",
+          zIndex: 1,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          marginBottom: 10,
+          gap: 10,
+          flexWrap: "wrap",
+        }}
+      >
         <div style={{ display: "flex", gap: 6, width: 245 }}>
           {MACRO_ROW.map((k, idx) => renderKey(k, -1, idx))}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{ fontSize: 10, color: "rgba(203,213,225,0.68)", letterSpacing: "0.08em", fontWeight: 700 }}>
-            TUF GAMING A16 · {aura.keyboard_numpad ? "FULL + NUMPAD" : "COMPACT"} · {aura.keyboard_iso ? "ISO" : "ANSI"}
-          </span>
-          <div style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 8px", borderRadius: 999, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="seg-btn"
+            style={{ padding: "3px 9px", fontSize: 10.5, display: "inline-flex", alignItems: "center", gap: 4 }}
+            onClick={triggerSweepWave}
+            title="Send an interactive shockwave across the keyboard preview"
+          >
+            <Waves size={11} style={{ color: "var(--accent)" }} />
+            Wave Test
+          </button>
+          <button
+            type="button"
+            className={`seg-btn ${hoverTrailEnabled ? "active" : ""}`}
+            style={{ padding: "3px 9px", fontSize: 10.5, display: "inline-flex", alignItems: "center", gap: 4 }}
+            onClick={() => setHoverTrailEnabled((v) => !v)}
+            title="Light up keys smoothly as your cursor glides across the keyboard"
+          >
+            <Sparkles size={10} />
+            Hover Trail
+          </button>
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "3px 9px",
+              borderRadius: 999,
+              background: "rgba(255,255,255,0.06)",
+              border: "1px solid rgba(255,255,255,0.14)",
+            }}
+          >
             <span
               style={{
                 width: 8,
@@ -380,8 +535,12 @@ export function KeyboardPreview({
                 boxShadow: aura.brightness === 0 ? "none" : `0 0 10px ${rgbStr(ambientRgb[0], ambientRgb[1], ambientRgb[2])}`,
               }}
             />
-            <span style={{ fontSize: 9.5, fontWeight: 700, color: "#E2E8F0" }}>
-              {aura.brightness === 0 ? "LED OFF" : "TYPE OR CLICK KEYS TO TEST"}
+            <span style={{ fontSize: 9.5, fontWeight: 700, color: "#E2E8F0", letterSpacing: "0.04em" }}>
+              {aura.brightness === 0
+                ? "LED OFF"
+                : lastKeyLabel
+                  ? `LIVE: ${lastKeyLabel}`
+                  : "TYPE, CLICK OR DRAG KEYS"}
             </span>
           </div>
         </div>

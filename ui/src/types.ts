@@ -7,7 +7,7 @@ export type BuiltinThemeId =
   | "liquid-glass-light"
   | "arcane";
 
-export type HomeLayout = "classic" | "focus";
+export type HomeLayout = "classic" | "focus" | "grimoire" | "cyber";
 
 export type ThemeId = string;
 
