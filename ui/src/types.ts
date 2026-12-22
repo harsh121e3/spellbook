@@ -5,7 +5,8 @@ export type BuiltinThemeId =
   | "material"
   | "liquid-glass"
   | "liquid-glass-light"
-  | "arcane";
+  | "arcane"
+  | "alabaster-wyrm";
 
 export type HomeLayout = "classic" | "focus" | "grimoire" | "cyber";
 
@@ -21,7 +22,8 @@ export type CustomParticleKind =
   | "arcane"
   | "fireflies"
   | "data"
-  | "glass";
+  | "glass"
+  | "frost-scales";
 export type CustomBatteryStyle = "standard" | "potion" | "core" | "minimal";
 export type CustomFontStyle = "sans" | "geometric" | "serif" | "mono";
 export type CustomEmblemShape = "ring" | "hex" | "shield" | "diamond" | "star" | "none";
@@ -142,7 +144,12 @@ export type AuraMode =
   | "dualwave"
   | "tempgradient"
   | "ambientsync"
-  | "audiopulse";
+  | "audiopulse"
+  | "aurora"
+  | "heartbeat"
+  | "ember"
+  | "cyberflicker"
+  | "typingheat";
 
 export type CpuBoostMode =
   | "disabled"

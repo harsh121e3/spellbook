@@ -46,7 +46,7 @@ Built through iterative vibe-coding sessions with an AI coding agent (**Antigrav
 
 ## Make It Yours — Deep Customization & Community Theme Gallery
 
-Spellbook ships intentionally lean with **4 clean built-in styles** (`Classic`, `Material`, `Liquid Glass`, `Arcane`), and puts full creative control in your hands via **Settings → Themes**:
+Spellbook ships intentionally lean with **5 built-in styles** (`Classic`, `Material`, `Liquid Glass`, upgraded **Arcane** with Living Enchanted Vines & Dark/Light support, and the exclusive **Alabaster Wyrm** White Fantasy Dragon theme), plus full creative control via **Settings → Themes**:
 
 - **In-App Community Theme Gallery ([harsh121e3/spellbook-themes](https://github.com/harsh121e3/spellbook-themes)):** Browse, filter, and 1-click install community `.spelltheme.json` themes directly inside Spellbook — complete with automatic CSS sanitization (`@import` and external remote URLs stripped for privacy).
 - **Procedural Random Theme Engine & Shuffle on Launch:** Click **Random Theme** in **Settings → Themes** (or **Randomize** inside Theme Studio) to synthesize a fresh, color-harmonized theme with matching Code Mage, familiar, Overdrive form, particles & surface style — preview it live across Home, Games & Battery via the floating dock, hit **Roll Again**, **Customize**, or **Save Theme**, or set **Random Theme on Launch** (`Keep Current` / `Shuffle Saved` / `Fresh Random`).
@@ -56,7 +56,7 @@ Spellbook ships intentionally lean with **4 clean built-in styles** (`Classic`, 
 
 ## Feedback & Contributions
 
-Because Spellbook was **vibe-coded** and is actively evolving (`v1.2.2`), your feedback makes a huge difference!
+Because Spellbook was **vibe-coded** and is actively evolving (`v1.3.0`), your feedback makes a huge difference!
 - **Hit a bug or BIOS quirk on your TUF/ROG model?** Open an **[Issue](https://github.com/harsh121e3/spellbook/issues)** with your laptop model (e.g., `TUF F15 FX507`, `TUF A16 Advantage FA617`) and what happened.
 - **Have UI ideas, feature requests, or theme presets to show off?** Start a thread in **[Discussions](https://github.com/harsh121e3/spellbook/discussions)** or send a Pull Request!
 

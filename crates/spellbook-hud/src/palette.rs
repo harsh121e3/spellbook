@@ -44,6 +44,14 @@ pub fn palette_for_custom_theme(ct: &CustomTheme) -> HudPalette {
 
 pub fn palette_for_theme(theme: &str) -> HudPalette {
     match theme {
+        "alabaster-wyrm" => HudPalette {
+            bg_rgb: rgb(14, 24, 36),
+            border_rgb: rgb(122, 215, 240),
+            text_rgb: rgb(232, 244, 255),
+            muted_rgb: rgb(148, 179, 206),
+            accent_rgb: rgb(232, 244, 255),
+            secondary_rgb: rgb(122, 215, 240),
+        },
         "arcane" => HudPalette {
             bg_rgb: rgb(20, 14, 34),
             border_rgb: rgb(163, 121, 200),

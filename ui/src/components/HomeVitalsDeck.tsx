@@ -40,6 +40,15 @@ function getThemeVitalsMeta(theme: ThemeId, customTheme?: CustomTheme): VitalsLa
       cornerStyle: customTheme.card_style === "sharp" ? "hud" : "clean",
     };
   }
+  if (theme === "alabaster-wyrm") {
+    return {
+      ram: "AETHER",
+      storage: "HOARD",
+      battery: "HEARTFIRE",
+      cooling: "GALE WINGS",
+      cornerStyle: "ornate",
+    };
+  }
   if (theme === "arcane") {
     return {
       ram: "MANA MEMORY",

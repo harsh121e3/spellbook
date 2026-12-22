@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { CustomParticleKind, CustomTheme, ThemeId } from "../types";
+import type { CustomParticleKind, CustomTheme, PerformanceMode, ThemeId } from "../types";
 
 interface Particle {
   x: number;
@@ -9,20 +9,41 @@ interface Particle {
   size: number;
   alpha: number;
   phase: number;
+  rot: number;
+  vRot: number;
+  kindIdx: number; // 0 = frost scale diamond, 1 = 6-point astral snow, 2 = gold glint shard
   alt: boolean;
 }
 
 function resolveParticleKind(theme: ThemeId, customTheme?: CustomTheme): CustomParticleKind {
   if (customTheme) return customTheme.particles || "none";
+  if (theme === "alabaster-wyrm") return "frost-scales";
   if (theme === "arcane") return "arcane";
   if (theme === "liquid-glass" || theme === "liquid-glass-light") return "glass";
   return "none";
 }
 
-export function WorldParticles({ theme, customTheme }: { theme: ThemeId; customTheme?: CustomTheme }) {
+export function WorldParticles({
+  theme,
+  customTheme,
+  performanceMode = "balanced",
+  fanRpm = 2000,
+}: {
+  theme: ThemeId;
+  customTheme?: CustomTheme;
+  performanceMode?: PerformanceMode;
+  fanRpm?: number;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const perfRef = useRef<PerformanceMode>(performanceMode);
+  const fanRef = useRef<number>(fanRpm);
+  perfRef.current = performanceMode;
+  fanRef.current = fanRpm;
+
   const kind = resolveParticleKind(theme, customTheme);
-  const density = customTheme?.particle_density ?? (kind === "rain" ? 36 : kind === "glass" ? 10 : 22);
+  const density =
+    customTheme?.particle_density ??
+    (kind === "frost-scales" ? 42 : kind === "rain" ? 36 : kind === "glass" ? 10 : 22);
   const speedMul = Math.max(0.2, Math.min(3, (customTheme?.particle_speed ?? 100) / 100));
 
   useEffect(() => {
@@ -58,33 +79,76 @@ export function WorldParticles({ theme, customTheme }: { theme: ThemeId; customT
             ? -(0.4 + Math.random() * 1.1)
             : kind === "ash"
               ? 0.35 + Math.random() * 0.7
-              : (Math.random() - 0.5) * 0.45) * speedMul,
+              : 0.4 + Math.random() * 0.7) * speedMul,
       size:
         kind === "glass"
           ? 18 + Math.random() * 28
           : kind === "rain"
             ? 14 + Math.random() * 14
-            : 1.5 + Math.random() * 2.8,
-      alpha: kind === "glass" ? 0.06 + Math.random() * 0.06 : 0.2 + Math.random() * 0.45,
+            : kind === "frost-scales"
+              ? 2.2 + Math.random() * 4.2
+              : 1.5 + Math.random() * 2.8,
+      alpha:
+        kind === "glass"
+          ? 0.06 + Math.random() * 0.06
+          : kind === "frost-scales"
+            ? 0.28 + Math.random() * 0.52
+            : 0.2 + Math.random() * 0.45,
       phase: Math.random() * Math.PI * 2,
+      rot: Math.random() * Math.PI * 2,
+      vRot: (Math.random() - 0.5) * 0.035,
+      kindIdx: i % 7 === 0 ? 2 : i % 2 === 0 ? 0 : 1,
       alt: i % 3 === 0,
     }));
 
     const draw = (now: number) => {
       rafId = window.requestAnimationFrame(draw);
-      if (document.hidden || now - lastDraw < 33) return;
+      if (document.hidden || now - lastDraw < 30) return;
       lastDraw = now;
 
       const styles = getComputedStyle(document.documentElement);
-      const accent = styles.getPropertyValue("--accent").trim() || "#6EA8FF";
-      const accent2 = styles.getPropertyValue("--accent-2").trim() || "#5EEAD4";
+      const accent = styles.getPropertyValue("--accent").trim() || "#E8F4FF";
+      const accent2 = styles.getPropertyValue("--accent-2").trim() || "#7AD7F0";
+      const gold = styles.getPropertyValue("--wyrm-gold").trim() || "#D4AF37";
 
       ctx.clearRect(0, 0, width, height);
 
+      const mode = perfRef.current;
+      const rpm = fanRef.current;
+      const isApexSurge = mode === "turbo" || rpm >= 3200;
+      const isSoaringSwirl = !isApexSurge && (mode === "balanced" || mode === "custom");
+      const surgeBoost = Math.max(1, Math.min(2.6, 1 + Math.max(0, rpm - 2400) / 2600));
+
       for (const p of particles) {
-        p.phase += 0.035;
-        p.x += p.vx + (kind === "fireflies" || kind === "ash" ? Math.sin(p.phase) * 0.4 : 0);
-        p.y += p.vy;
+        p.phase += isApexSurge ? 0.065 : isSoaringSwirl ? 0.045 : 0.025;
+        p.rot += p.vRot * (isApexSurge ? 2.4 : isSoaringSwirl ? 1.4 : 0.7);
+
+        if (kind === "frost-scales") {
+          if (isApexSurge) {
+            // APEX BREATH / HIGH FAN SPEED: razor frost-scales surge rapidly upward!
+            const targetVx = Math.sin(p.phase * 1.4) * 1.15 * surgeBoost;
+            const targetVy = -(2.4 + (p.size / 6) * 2.2) * surgeBoost * speedMul;
+            p.vx += (targetVx - p.vx) * 0.12;
+            p.vy += (targetVy - p.vy) * 0.12;
+          } else if (isSoaringSwirl) {
+            // SOARING (BALANCED): sweeping glacial wind swirling laterally
+            const targetVx = (1.55 + Math.cos(p.phase * 0.7) * 0.65) * speedMul;
+            const targetVy = Math.sin(p.phase * 1.1) * 0.95 * speedMul;
+            p.vx += (targetVx - p.vx) * 0.09;
+            p.vy += (targetVy - p.vy) * 0.09;
+          } else {
+            // DORMANT (SILENT): calm, gentle downward astral snow drift
+            const targetVx = Math.sin(p.phase * 0.8) * 0.42 * speedMul;
+            const targetVy = (0.38 + (p.size / 7) * 0.45) * speedMul;
+            p.vx += (targetVx - p.vx) * 0.08;
+            p.vy += (targetVy - p.vy) * 0.08;
+          }
+          p.x += p.vx;
+          p.y += p.vy;
+        } else {
+          p.x += p.vx + (kind === "fireflies" || kind === "ash" ? Math.sin(p.phase) * 0.4 : 0);
+          p.y += p.vy;
+        }
 
         if (p.y < -40) {
           p.y = height + 30;
@@ -96,8 +160,63 @@ export function WorldParticles({ theme, customTheme }: { theme: ThemeId; customT
         if (p.x < -40) p.x = width + 30;
         if (p.x > width + 40) p.x = -30;
 
-        const color = p.alt ? accent2 : accent;
         ctx.save();
+
+        if (kind === "frost-scales") {
+          const twinkle = 0.55 + 0.45 * Math.sin(p.phase * 1.8);
+          ctx.globalAlpha = Math.min(0.95, p.alpha * (isApexSurge ? 1.18 : 0.92) * twinkle);
+          const col = p.kindIdx === 2 ? gold : p.alt ? accent2 : accent;
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.fillStyle = col;
+          ctx.strokeStyle = col;
+          ctx.shadowColor = col;
+          ctx.shadowBlur = isApexSurge ? 9 : 5;
+
+          if (p.kindIdx === 0) {
+            // Faceted razor crystalline dragon frost-scale diamond
+            const s = p.size;
+            ctx.beginPath();
+            ctx.moveTo(0, -s * 1.45);
+            ctx.lineTo(s * 0.72, 0);
+            ctx.lineTo(0, s * 1.45);
+            ctx.lineTo(-s * 0.72, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.lineWidth = 0.7;
+            ctx.strokeStyle = "#FFFFFF";
+            ctx.stroke();
+          } else if (p.kindIdx === 1) {
+            // 6-ray astral frost crystal star
+            const s = p.size * 1.1;
+            ctx.lineWidth = 1.05;
+            for (let ray = 0; ray < 3; ray++) {
+              const a = (ray * Math.PI) / 3;
+              ctx.beginPath();
+              ctx.moveTo(Math.cos(a) * -s, Math.sin(a) * -s);
+              ctx.lineTo(Math.cos(a) * s, Math.sin(a) * s);
+              ctx.stroke();
+            }
+          } else {
+            // Antique-gold astral shard glint
+            const s = p.size * 0.9;
+            ctx.beginPath();
+            ctx.moveTo(0, -s * 1.6);
+            ctx.lineTo(s * 0.4, -s * 0.4);
+            ctx.lineTo(s * 1.6, 0);
+            ctx.lineTo(s * 0.4, s * 0.4);
+            ctx.lineTo(0, s * 1.6);
+            ctx.lineTo(-s * 0.4, s * 0.4);
+            ctx.lineTo(-s * 1.6, 0);
+            ctx.lineTo(-s * 0.4, -s * 0.4);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.restore();
+          continue;
+        }
+
+        const color = p.alt ? accent2 : accent;
         ctx.globalAlpha =
           kind === "fireflies" || kind === "arcane"
             ? p.alpha * (0.55 + 0.45 * Math.sin(p.phase * 1.6))
@@ -122,11 +241,32 @@ export function WorldParticles({ theme, customTheme }: { theme: ThemeId; customT
           ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
           ctx.fill();
         } else if (kind === "arcane") {
-          ctx.strokeStyle = color;
-          ctx.lineWidth = 1.1;
+          // Living enchanted spore/mana motes + rotating glyph diamonds reacting to mode!
+          const arcaneCol = isApexSurge
+            ? p.kindIdx === 2
+              ? "#FACC15"
+              : "#F472B6"
+            : isSoaringSwirl
+              ? p.alt
+                ? "#34D399"
+                : accent
+              : p.alt
+                ? accent2
+                : accent;
           ctx.translate(p.x, p.y);
-          ctx.rotate(p.phase * 0.4);
-          ctx.strokeRect(-p.size, -p.size, p.size * 2, p.size * 2);
+          ctx.fillStyle = arcaneCol;
+          ctx.strokeStyle = arcaneCol;
+          ctx.shadowColor = arcaneCol;
+          ctx.shadowBlur = isApexSurge ? 9 : 5;
+          if (p.kindIdx === 0) {
+            ctx.beginPath();
+            ctx.arc(0, 0, p.size * (isApexSurge ? 1.15 : 0.9), 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.lineWidth = 1.1;
+            ctx.rotate(p.phase * (isApexSurge ? 0.9 : 0.4));
+            ctx.strokeRect(-p.size, -p.size, p.size * 2, p.size * 2);
+          }
         } else {
           ctx.fillStyle = color;
           ctx.beginPath();

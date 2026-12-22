@@ -136,6 +136,7 @@ export function KeyboardPreview({
   liveLightHex = null,
   audioPeakPct = 0,
   windowsAccentHex = "#7AAEFF",
+  onToggleOption,
 }: {
   aura: AuraConfig;
   cpuTempC?: number | null;
@@ -144,6 +145,7 @@ export function KeyboardPreview({
   liveLightHex?: string | null;
   audioPeakPct?: number;
   windowsAccentHex?: string;
+  onToggleOption?: (field: "keycap_glow" | "keyboard_numpad" | "keyboard_iso") => void;
 }) {
   const [tick, setTick] = useState(0);
   const [ripples, setRipples] = useState<RippleOrigin[]>([]);
@@ -173,7 +175,7 @@ export function KeyboardPreview({
       Object.keys(hoverTrails).length > 0 ||
       (aura.brightness > 0 &&
         !aura.accent_sync &&
-        ["keypressripple", "dualwave", "breathe", "colorcycle", "rainbow", "strobe", "audiopulse", "tempgradient", "heatmap"].includes(aura.mode));
+        ["keypressripple", "dualwave", "breathe", "colorcycle", "rainbow", "strobe", "audiopulse", "tempgradient", "heatmap", "aurora", "heartbeat", "ember", "cyberflicker", "typingheat"].includes(aura.mode));
     if (!hasActivity) return;
     const id = window.setInterval(() => {
       setTick((t) => t + 1);
@@ -283,6 +285,45 @@ export function KeyboardPreview({
         case "dualwave": {
           const t = 0.5 + 0.5 * Math.sin(phase - col * 0.34 - row * 0.22);
           base = liftDisplayRgb(mixRgb(c1, c2, t));
+          break;
+        }
+        case "aurora": {
+          const w1 = 0.5 + 0.5 * Math.sin(phase * 0.72 + col * 0.28 + Math.sin(row * 0.65));
+          const w2 = 0.5 + 0.5 * Math.cos(phase * 1.08 - col * 0.19 + row * 0.42);
+          const mid = mixRgb(c1, c2, w1 * 0.7 + w2 * 0.3);
+          const crest = Math.max(0, Math.sin(phase * 1.4 + col * 0.45 - row * 0.5)) * 0.26;
+          base = liftDisplayRgb(mixRgb(mid, [122, 235, 224], crest));
+          break;
+        }
+        case "heartbeat": {
+          const p = ((now * (aura.speed === "fast" ? 1.55 : aura.speed === "slow" ? 0.65 : 1) % 1250) / 1250);
+          const lub = Math.exp(-Math.pow((p - 0.14) / 0.055, 2));
+          const dub = Math.exp(-Math.pow((p - 0.30) / 0.065, 2)) * 0.82;
+          const distCenter = Math.hypot(row - 2.5, (col - 7) * 0.48) / 8;
+          const beat = Math.max(0, Math.min(1, (lub + dub) * (1.12 - distCenter * 0.35)));
+          base = liftDisplayRgb(mixRgb(c1, c2, beat));
+          break;
+        }
+        case "ember": {
+          const s = now / (aura.speed === "fast" ? 320 : aura.speed === "slow" ? 900 : 540);
+          const flame =
+            0.48 +
+            0.26 * Math.sin(s * 1.8 + col * 0.7 + row * 1.1) +
+            0.16 * Math.cos(s * 3.7 - col * 1.3 + row * 0.9) +
+            0.10 * Math.sin(s * 6.1 + col * 2.1);
+          base = liftDisplayRgb(mixRgb(c1, c2, Math.max(0, Math.min(1, flame))));
+          break;
+        }
+        case "cyberflicker": {
+          const step = Math.floor(now / (aura.speed === "fast" ? 65 : aura.speed === "slow" ? 185 : 110));
+          const hash = ((step * 37 + row * 17 + col * 13) * 2654435761) >>> 24;
+          const arc = hash > 234 ? 1 : hash > 212 ? 0.55 : 0;
+          base = liftDisplayRgb(mixRgb(c1, c2, arc));
+          break;
+        }
+        case "typingheat": {
+          const heat = Math.min(1, ripples.length * 0.24 + Object.keys(pressedCodes).length * 0.35 + rpEnergy * 0.55);
+          base = liftDisplayRgb(mixRgb(c1, c2, heat));
           break;
         }
         case "tempgradient": {
@@ -494,26 +535,48 @@ export function KeyboardPreview({
           {MACRO_ROW.map((k, idx) => renderKey(k, -1, idx))}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          {onToggleOption && (
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 4, marginRight: 2 }}>
+              {(
+                [
+                  ["keycap_glow", "Halo", "Outer keycap halo glow & crystal WASD caps"],
+                  ["keyboard_numpad", "NumPad", "Show right numeric keypad"],
+                  ["keyboard_iso", "ISO", "Switch between ANSI (US) and ISO (EU) Enter"],
+                ] as const
+              ).map(([field, label, tip]) => (
+                <button
+                  key={field}
+                  type="button"
+                  className={`seg-btn ${aura[field] ? "active" : ""}`}
+                  style={{ padding: "3px 8px", fontSize: 10 }}
+                  title={tip}
+                  onClick={() => onToggleOption(field)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           <button
             type="button"
             className="seg-btn"
-            style={{ padding: "3px 9px", fontSize: 10.5, display: "inline-flex", alignItems: "center", gap: 4 }}
+            style={{ padding: "3px 8px", fontSize: 10, display: "inline-flex", alignItems: "center", gap: 4 }}
             onClick={triggerSweepWave}
             title="Send an interactive shockwave across the keyboard preview"
           >
             <Waves size={11} style={{ color: "var(--accent)" }} />
-            Wave Test
+            Wave
           </button>
           <button
             type="button"
             className={`seg-btn ${hoverTrailEnabled ? "active" : ""}`}
-            style={{ padding: "3px 9px", fontSize: 10.5, display: "inline-flex", alignItems: "center", gap: 4 }}
+            style={{ padding: "3px 8px", fontSize: 10, display: "inline-flex", alignItems: "center", gap: 4 }}
             onClick={() => setHoverTrailEnabled((v) => !v)}
             title="Light up keys smoothly as your cursor glides across the keyboard"
           >
             <Sparkles size={10} />
-            Hover Trail
+            Trail
           </button>
           <div
             style={{
@@ -540,7 +603,7 @@ export function KeyboardPreview({
                 ? "LED OFF"
                 : lastKeyLabel
                   ? `LIVE: ${lastKeyLabel}`
-                  : "TYPE, CLICK OR DRAG KEYS"}
+                  : "TYPE OR CLICK KEYS"}
             </span>
           </div>
         </div>

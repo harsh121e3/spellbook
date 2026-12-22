@@ -70,7 +70,9 @@ use crate::aura::{lerp_rgb, parse_hex_rgb, push_live_tuf_rgb, AuraMode};
 use crate::config::AuraConfig;
 
 static LAST_KEYPRESS_MS: AtomicU64 = AtomicU64::new(0);
+static KEYPRESS_SEQ: AtomicU64 = AtomicU64::new(0);
 static HOOK_STARTED: AtomicBool = AtomicBool::new(false);
+static TYPING_HEAT_STATE: OnceLock<Mutex<(u64, f32)>> = OnceLock::new();
 static FN_LOCK_ACTIVE: AtomicBool = AtomicBool::new(false);
 static NUMLOCK_HELD: AtomicBool = AtomicBool::new(false);
 static CAPSLOCK_HELD: AtomicBool = AtomicBool::new(false);
@@ -105,6 +107,7 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
         let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
         if is_down {
             LAST_KEYPRESS_MS.store(now_ms(), Ordering::Relaxed);
+            KEYPRESS_SEQ.fetch_add(1, Ordering::Relaxed);
         }
         if is_down || is_up {
             let kb = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
@@ -297,6 +300,122 @@ pub fn battery_percent_rgb(pct: u8) -> (u8, u8, u8) {
     }
 }
 
+/// Computes a vivid, Philips-Hue-style dominant RGB colour from BGRA/RGB screen samples using
+/// a 12-hue chroma-weighted histogram so opposite hues & dark UI chrome never average to grey.
+pub fn compute_vibrant_dominant_rgb(rgb_pixels: &[(u8, u8, u8)]) -> (u8, u8, u8) {
+    let mut bucket_w = [0.0f32; 12];
+    let mut bucket_r = [0.0f32; 12];
+    let mut bucket_g = [0.0f32; 12];
+    let mut bucket_b = [0.0f32; 12];
+    let mut neutral_r = 0.0f32;
+    let mut neutral_g = 0.0f32;
+    let mut neutral_b = 0.0f32;
+    let mut neutral_w = 0.0f32;
+
+    for &(ru, gu, bu) in rgb_pixels {
+        let r = ru as f32;
+        let g = gu as f32;
+        let b = bu as f32;
+        let max_c = r.max(g).max(b);
+        let min_c = r.min(g).min(b);
+        if max_c < 18.0 {
+            continue;
+        }
+        let delta = max_c - min_c;
+        let sat = delta / max_c.max(1.0);
+        let val = max_c / 255.0;
+
+        neutral_r += r * val;
+        neutral_g += g * val;
+        neutral_b += b * val;
+        neutral_w += val;
+
+        if sat < 0.14 {
+            continue;
+        }
+        // Compute hue in 0..360
+        let mut hue = if delta <= 0.0001 {
+            0.0
+        } else if (max_c - r).abs() < 0.001 {
+            60.0 * (((g - b) / delta).rem_euclid(6.0))
+        } else if (max_c - g).abs() < 0.001 {
+            60.0 * (((b - r) / delta) + 2.0)
+        } else {
+            60.0 * (((r - g) / delta) + 4.0)
+        };
+        if hue < 0.0 {
+            hue += 360.0;
+        }
+        let idx = ((hue / 30.0).floor() as usize) % 12;
+        // Cube saturation so genuinely vivid scene colours dominate over muted grey/brown UI
+        let w = sat * sat * sat * val.powf(0.75);
+        bucket_w[idx] += w;
+        bucket_r[idx] += r * w;
+        bucket_g[idx] += g * w;
+        bucket_b[idx] += b * w;
+    }
+
+    // Find strongest 30° hue bucket (scored with light neighbor support so split hues win cleanly)
+    let mut best_idx = 0usize;
+    let mut best_score = 0.0f32;
+    for i in 0..12 {
+        let prev = (i + 11) % 12;
+        let next = (i + 1) % 12;
+        let score = bucket_w[i] + 0.35 * (bucket_w[prev] + bucket_w[next]);
+        if score > best_score {
+            best_score = score;
+            best_idx = i;
+        }
+    }
+
+    if best_score <= 0.02 {
+        // Pure monochrome / greyscale screen fallback
+        if neutral_w <= 0.001 {
+            return (36, 42, 64);
+        }
+        let r = (neutral_r / neutral_w).clamp(0.0, 255.0);
+        let g = (neutral_g / neutral_w).clamp(0.0, 255.0);
+        let b = (neutral_b / neutral_w).clamp(0.0, 255.0);
+        let peak = r.max(g).max(b).max(1.0);
+        let gain = (230.0 / peak).min(3.5);
+        return (
+            (r * gain).clamp(0.0, 255.0).round() as u8,
+            (g * gain).clamp(0.0, 255.0).round() as u8,
+            (b * gain).clamp(0.0, 255.0).round() as u8,
+        );
+    }
+
+    // Blend winning hue bucket with immediate neighbors (never opposite hues)
+    let prev = (best_idx + 11) % 12;
+    let next = (best_idx + 1) % 12;
+    let w_tot = bucket_w[best_idx] + 0.30 * (bucket_w[prev] + bucket_w[next]);
+    let mut r = (bucket_r[best_idx] + 0.30 * (bucket_r[prev] + bucket_r[next])) / w_tot.max(0.0001);
+    let mut g = (bucket_g[best_idx] + 0.30 * (bucket_g[prev] + bucket_g[next])) / w_tot.max(0.0001);
+    let mut b = (bucket_b[best_idx] + 0.30 * (bucket_b[prev] + bucket_b[next])) / w_tot.max(0.0001);
+
+    // Push winning RGB into pure, punchy keyboard LED vibrancy via HSV saturation & value boost
+    let max_c = r.max(g).max(b);
+    let min_c = r.min(g).min(b);
+    let delta = max_c - min_c;
+    if max_c > 1.0 && delta > 0.5 {
+        let sat = (delta / max_c).clamp(0.0, 1.0);
+        let target_sat = (sat.powf(0.42) * 1.18).clamp(0.76, 1.0);
+        // Stretch away from max_c to reach target_sat, then lift peak luminance to full LED punch (252)
+        let scale_min = max_c * (1.0 - target_sat);
+        let span = (max_c - min_c).max(0.001);
+        r = scale_min + ((r - min_c) / span) * (max_c - scale_min);
+        g = scale_min + ((g - min_c) / span) * (max_c - scale_min);
+        b = scale_min + ((b - min_c) / span) * (max_c - scale_min);
+    }
+    let peak = r.max(g).max(b).max(1.0);
+    let gain = 252.0 / peak;
+    (
+        (r * gain).clamp(0.0, 255.0).round() as u8,
+        (g * gain).clamp(0.0, 255.0).round() as u8,
+        (b * gain).clamp(0.0, 255.0).round() as u8,
+    )
+}
+
 /// Samples the primary desktop into a tiny 16×9 grid via GDI `StretchBlt` and computes a vivid
 /// dominant colour (ignoring near-black letterbox pixels) in < 1 ms.
 fn sample_screen_dominant_rgb() -> Option<(u8, u8, u8)> {
@@ -363,46 +482,11 @@ fn sample_screen_dominant_rgb() -> Option<(u8, u8, u8)> {
             return None;
         }
 
-        // Weight saturated/vibrant pixels higher so keyboard LEDs pop instead of washing out gray
-        let mut r_sum = 0.0f32;
-        let mut g_sum = 0.0f32;
-        let mut b_sum = 0.0f32;
-        let mut w_sum = 0.0f32;
+        let mut rgb_list = Vec::with_capacity((W * H) as usize);
         for px in pixels.chunks_exact(4) {
-            let b = px[0] as f32;
-            let g = px[1] as f32;
-            let r = px[2] as f32;
-            let max_c = r.max(g).max(b);
-            let min_c = r.min(g).min(b);
-            if max_c < 18.0 {
-                continue;
-            }
-            let sat = (max_c - min_c) / max_c.max(1.0);
-            let weight = 0.25 + sat * sat * 2.5;
-            r_sum += r * weight;
-            g_sum += g * weight;
-            b_sum += b * weight;
-            w_sum += weight;
+            rgb_list.push((px[2], px[1], px[0]));
         }
-        if w_sum <= 0.001 {
-            return Some((40, 44, 60));
-        }
-        let mut r = r_sum / w_sum;
-        let mut g = g_sum / w_sum;
-        let mut b = b_sum / w_sum;
-        // Boost saturation and lift dark-screen luminance so keyboard LEDs pop vividly even on dark themes/games
-        let avg = (r + g + b) / 3.0;
-        r = (avg + (r - avg) * 1.45).clamp(0.0, 255.0);
-        g = (avg + (g - avg) * 1.45).clamp(0.0, 255.0);
-        b = (avg + (b - avg) * 1.45).clamp(0.0, 255.0);
-        let peak = r.max(g).max(b);
-        if peak > 6.0 && peak < 215.0 {
-            let gain = (215.0 / peak).min(5.5);
-            r = (r * gain).clamp(0.0, 255.0);
-            g = (g * gain).clamp(0.0, 255.0);
-            b = (b * gain).clamp(0.0, 255.0);
-        }
-        Some((r.round() as u8, g.round() as u8, b.round() as u8))
+        Some(compute_vibrant_dominant_rgb(&rgb_list))
     }
 }
 
@@ -609,6 +693,85 @@ pub fn tick_dynamic_light(
             LATEST_AUDIO_PCT.store((level * 100.0).round().clamp(0.0, 100.0) as u8, Ordering::Relaxed);
             lerp_rgb(primary, secondary, level)
         }
+        AuraMode::Aurora => {
+            let speed_scale = match light.speed {
+                crate::aura::AuraSpeed::Slow => 0.45,
+                crate::aura::AuraSpeed::Normal => 0.85,
+                crate::aura::AuraSpeed::Fast => 1.55,
+            };
+            let t_sec = (now as f32 / 1000.0) * speed_scale;
+            let wave_a = 0.5 + 0.5 * (t_sec * 0.9).sin();
+            let wave_b = 0.5 + 0.5 * (t_sec * 1.47 + 1.3).sin();
+            let shimmer = (0.5 + 0.5 * (t_sec * 2.3 + 2.4).cos()) * 0.28;
+            let mid = lerp_rgb(primary, secondary, (wave_a * 0.65 + wave_b * 0.35).clamp(0.0, 1.0));
+            // Subtle ethereal teal/pearl aurora crest
+            lerp_rgb(mid, (122, 235, 224), shimmer)
+        }
+        AuraMode::Heartbeat => {
+            let period_ms = match light.speed {
+                crate::aura::AuraSpeed::Slow => 1850.0,
+                crate::aura::AuraSpeed::Normal => 1250.0,
+                crate::aura::AuraSpeed::Fast => 820.0,
+            };
+            let p = ((now % period_ms as u64) as f32) / period_ms;
+            // Realistic double-thump lub-dub envelope
+            let lub = (-((p - 0.14) / 0.055).powi(2)).exp();
+            let dub = (-((p - 0.30) / 0.065).powi(2)).exp() * 0.82;
+            let pulse = (lub + dub).clamp(0.0, 1.0);
+            lerp_rgb(primary, secondary, pulse)
+        }
+        AuraMode::Ember => {
+            let speed_scale = match light.speed {
+                crate::aura::AuraSpeed::Slow => 0.55,
+                crate::aura::AuraSpeed::Normal => 1.0,
+                crate::aura::AuraSpeed::Fast => 1.75,
+            };
+            let s = (now as f32 / 1000.0) * speed_scale;
+            let f1 = (s * 2.7).sin();
+            let f2 = (s * 6.3 + 0.9).sin() * 0.55;
+            let f3 = (s * 11.1 + 2.1).cos() * 0.30;
+            let flicker = (0.48 + 0.32 * (f1 + f2 + f3) / 1.85).clamp(0.0, 1.0);
+            lerp_rgb(primary, secondary, flicker)
+        }
+        AuraMode::CyberFlicker => {
+            let period = match light.speed {
+                crate::aura::AuraSpeed::Slow => 190u64,
+                crate::aura::AuraSpeed::Normal => 115u64,
+                crate::aura::AuraSpeed::Fast => 68u64,
+            };
+            let step = now / period;
+            // Deterministic pseudo-random hash for crisp voltage arc bursts
+            let h = step.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 48;
+            let level = if h % 19 == 0 {
+                1.0
+            } else if h % 11 == 0 {
+                0.68
+            } else if h % 7 == 0 {
+                0.24
+            } else {
+                0.0
+            };
+            lerp_rgb(primary, secondary, level)
+        }
+        AuraMode::TypingHeat => {
+            ensure_keypress_hook_started();
+            let seq = KEYPRESS_SEQ.load(Ordering::Relaxed);
+            let cool = match light.speed {
+                crate::aura::AuraSpeed::Slow => 0.94,
+                crate::aura::AuraSpeed::Normal => 0.88,
+                crate::aura::AuraSpeed::Fast => 0.78,
+            };
+            let st = TYPING_HEAT_STATE.get_or_init(|| Mutex::new((seq, 0.0)));
+            let heat = if let Ok(mut guard) = st.lock() {
+                let delta = seq.saturating_sub(guard.0).min(12) as f32;
+                guard.0 = seq;
+                guard.1 = (guard.1 * cool + delta * 0.14).clamp(0.0, 1.0);
+                guard.1
+            } else {
+                0.0
+            };
+            lerp_rgb(primary, secondary, heat)
+        }
         _ => primary,
     };
 
@@ -656,5 +819,17 @@ mod tests {
         assert_eq!(scale_rgb_by_brightness((200, 100, 50), 1), (76, 38, 19));
         assert_eq!(scale_rgb_by_brightness((200, 100, 50), 2), (136, 68, 34));
         assert_eq!(scale_rgb_by_brightness((200, 100, 50), 3), (200, 100, 50));
+    }
+
+    #[test]
+    fn vibrant_screen_sync_extracts_saturated_accent_over_dark_chrome() {
+        let mut frame = vec![(22, 26, 36); 120];
+        // Add 24 moderate-green accent pixels (e.g. Zoro/emerald UI glow)
+        for _ in 0..24 {
+            frame.push((35, 165, 95));
+        }
+        let (r, g, b) = compute_vibrant_dominant_rgb(&frame);
+        assert!(g >= 240, "expected vivid green peak >= 240, got ({r}, {g}, {b})");
+        assert!(g > r + 150, "expected pure vibrant green, not muted grey: ({r}, {g}, {b})");
     }
 }

@@ -27,6 +27,7 @@ pub const BUILTIN_THEME_IDS: &[&str] = &[
     "liquid-glass",
     "liquid-glass-light",
     "arcane",
+    "alabaster-wyrm",
 ];
 
 pub fn is_builtin_theme(id: &str) -> bool {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { CenterpieceMode, CustomEmblemAnim, CustomTheme, MageVariant, ThemeId } from "../types";
+import type { CenterpieceMode, CustomEmblemAnim, CustomTheme, MageVariant, PerformanceMode, ThemeId } from "../types";
+import { AlabasterWyrmCrest } from "./AlabasterWyrmCrest";
 import { SpellbookMage, type MageMood } from "./SpellbookMage";
 
 interface PortalEmblemProps {
@@ -10,6 +11,11 @@ interface PortalEmblemProps {
   biosVersion: string;
   badge: string;
   mageMood?: MageMood;
+  performanceMode?: PerformanceMode;
+  loadPct?: number;
+  fanRpm?: number;
+  soundEnabled?: boolean;
+  onBattery?: boolean;
   onClick?: () => void;
   title?: string;
 }
@@ -181,10 +187,17 @@ export function PortalEmblem({
   biosVersion,
   badge,
   mageMood = "idle",
+  performanceMode = "balanced",
+  loadPct = 30,
+  fanRpm = 2000,
+  soundEnabled = false,
+  onBattery = false,
   onClick,
   title,
 }: PortalEmblemProps) {
   const [burstCount, setBurstCount] = useState(0);
+  const isWyrm = theme === "alabaster-wyrm" && !customTheme;
+  const isArcane = theme === "arcane" && !customTheme;
 
   const shape = customTheme
     ? customTheme.emblem_shape
@@ -292,8 +305,8 @@ export function PortalEmblem({
           </div>
         )}
 
-        {/* 4-LAYER COUNTER-ROTATING CELESTIAL ASTROLABE HALO */}
-        {showRing && shape !== "none" && (
+        {/* 4-LAYER COUNTER-ROTATING CELESTIAL ASTROLABE HALO (skipped for Alabaster Wyrm which has its own Dragon Ring) */}
+        {!isWyrm && showRing && shape !== "none" && (
           <svg
             className={`portal-emblem-svg emblem-svg-${anim}`}
             viewBox="0 0 240 240"
@@ -416,6 +429,32 @@ export function PortalEmblem({
               />
             )}
 
+            {shape === "arcane" && (
+              <g className="arcane-ring-vines" fill="none">
+                {/* Curling living enchanted vines wrapping the central astrolabe ring */}
+                <path
+                  d="M42,72 C24,96 24,144 46,174 C58,190 78,202 102,206"
+                  stroke={performanceMode === "turbo" ? "#F472B6" : "#34D399"}
+                  strokeOpacity="0.65"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M198,72 C216,96 216,144 194,174 C182,190 162,202 138,206"
+                  stroke={performanceMode === "turbo" ? "#F472B6" : "#34D399"}
+                  strokeOpacity="0.65"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+                <path d="M30,118 Q18,110 24,126 Q34,128 30,118 Z" fill={performanceMode === "turbo" ? "#FACC15" : "#34D399"} fillOpacity="0.55" />
+                <path d="M210,118 Q222,110 216,126 Q206,128 210,118 Z" fill={performanceMode === "turbo" ? "#FACC15" : "#34D399"} fillOpacity="0.55" />
+                <circle className="arcane-rune-bud" cx="44" cy="84" r="3" fill={performanceMode === "turbo" ? "#FACC15" : "#7BE6EA"} />
+                <circle className="arcane-rune-bud" cx="196" cy="84" r="3" fill={performanceMode === "turbo" ? "#FACC15" : "#7BE6EA"} />
+                <circle className="arcane-rune-bud" cx="62" cy="188" r="2.6" fill={performanceMode === "turbo" ? "#F472B6" : "#C8A4FF"} />
+                <circle className="arcane-rune-bud" cx="178" cy="188" r="2.6" fill={performanceMode === "turbo" ? "#F472B6" : "#C8A4FF"} />
+              </g>
+            )}
+
             {anim === "orbit" && (
               <g className="emblem-orbit-group" style={{ transformOrigin: "120px 120px" }}>
                 <circle cx="120" cy="14" r="5" fill="var(--accent)" />
@@ -427,8 +466,18 @@ export function PortalEmblem({
           </svg>
         )}
 
-        {/* STUDIO-GRADE MODULAR CODE-DRAWN SPELLBOOK MAGE */}
-        {showMage && (
+        {/* EXCLUSIVE ALABASTER WYRM WHITE DRAGON CREST OR MODULAR CODE-DRAWN MAGE */}
+        {isWyrm ? (
+          <div style={{ position: "relative", zIndex: 2, width: "100%", height: "100%", display: "grid", placeItems: "center" }}>
+            <AlabasterWyrmCrest
+              mode={performanceMode}
+              loadPct={loadPct}
+              fanRpm={fanRpm}
+              size={248}
+              onClick={handleCast}
+            />
+          </div>
+        ) : showMage && (
           <div style={{ position: "relative", zIndex: 2, width: "90%", height: "90%" }}>
             <SpellbookMage
               variant={mageVariant}
@@ -451,6 +500,11 @@ export function PortalEmblem({
               overdriveFaceMark={customTheme?.mage_overdrive_face_mark}
               overdriveEyeHex={customTheme?.mage_overdrive_eye_hex}
               mood={mageMood}
+              loadPct={loadPct}
+              fanRpm={fanRpm}
+              soundEnabled={soundEnabled}
+              onBattery={onBattery}
+              arcaneEnchanted={isArcane}
               onCast={handleCast}
             />
           </div>

@@ -139,6 +139,27 @@ export function ThemeBackdrop({ theme, customTheme, wallpaperUrl }: ThemeBackdro
 
       {/* Refined Architectural Constellation & Astrolabe Corner Filigree */}
       <svg viewBox="0 0 1200 760" preserveAspectRatio="xMidYMid slice" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
+        {theme === "alabaster-wyrm" && !customTheme && (
+          <g fill="none">
+            {/* Subtle glacial wing-span silhouette & antique-gold sovereign horizon arcs */}
+            <path
+              d="M600,340 L340,110 L75,62 L185,225 L55,295 L255,365 L130,470 L395,435 L600,385 L805,435 L1070,470 L945,365 L1145,295 L1015,225 L1125,62 L860,110 Z"
+              fill="var(--accent)"
+              fillOpacity="0.025"
+              stroke="var(--accent-2)"
+              strokeOpacity="0.14"
+              strokeWidth="1.2"
+            />
+            {/* Sharp crystalline frost fractures in upper corners */}
+            <path d="M0,145 L110,85 L185,120 L265,45 M110,85 L135,165" stroke="var(--accent)" strokeOpacity="0.16" strokeWidth="1" />
+            <path d="M1200,145 L1090,85 L1015,120 L935,45 M1090,85 L1065,165" stroke="var(--accent)" strokeOpacity="0.16" strokeWidth="1" />
+            {/* Antique-gold sovereign celestial rings */}
+            <circle cx="600" cy="360" r="320" stroke="var(--wyrm-gold, #D4AF37)" strokeOpacity="0.11" strokeDasharray="24 14 4 14" />
+            <circle cx="600" cy="360" r="440" stroke="var(--accent-2)" strokeOpacity="0.09" strokeDasharray="6 12" />
+            <polygon points="600,26 606,40 600,52 594,40" fill="var(--wyrm-gold, #D4AF37)" fillOpacity="0.32" />
+            <polygon points="600,734 606,720 600,708 594,720" fill="var(--accent-2)" fillOpacity="0.28" />
+          </g>
+        )}
         {(theme === "arcane" || customTheme) && (
           <g fill="none" stroke="var(--accent)" strokeOpacity={isLightMode ? "0.1" : "0.14"}>
             <circle cx="1080" cy="120" r="240" strokeDasharray="8 12" />

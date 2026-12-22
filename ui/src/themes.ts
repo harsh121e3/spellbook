@@ -35,8 +35,48 @@ export interface ThemeDef {
 export type SurfaceAppearance = "system" | "dark" | "light";
 export type StartupThemeMode = "keep" | "shuffle-saved" | "fresh-random";
 
+export interface WyrmOverrides {
+  pearlHex: string;
+  cyanHex: string;
+  goldHex: string;
+  rgbSyncEnabled: boolean;
+}
+
+export const DEFAULT_WYRM_OVERRIDES: WyrmOverrides = {
+  pearlHex: "#E8F4FF",
+  cyanHex: "#7AD7F0",
+  goldHex: "#D4AF37",
+  rgbSyncEnabled: false,
+};
+
 const APPEARANCE_STORAGE_KEY = "spellbook_surface_appearance";
 const STARTUP_THEME_MODE_KEY = "spellbook_startup_theme_mode";
+const WYRM_OVERRIDES_KEY = "spellbook_alabaster_wyrm_overrides_v1";
+
+export function loadWyrmOverrides(): WyrmOverrides {
+  try {
+    const raw = window.localStorage.getItem(WYRM_OVERRIDES_KEY);
+    if (!raw) return { ...DEFAULT_WYRM_OVERRIDES };
+    const p = JSON.parse(raw) as Partial<WyrmOverrides>;
+    const valid = (s?: string) => (s && /^#[0-9A-Fa-f]{6}$/.test(s.trim()) ? s.trim().toUpperCase() : null);
+    return {
+      pearlHex: valid(p.pearlHex) ?? DEFAULT_WYRM_OVERRIDES.pearlHex,
+      cyanHex: valid(p.cyanHex) ?? DEFAULT_WYRM_OVERRIDES.cyanHex,
+      goldHex: valid(p.goldHex) ?? DEFAULT_WYRM_OVERRIDES.goldHex,
+      rgbSyncEnabled: Boolean(p.rgbSyncEnabled),
+    };
+  } catch {
+    return { ...DEFAULT_WYRM_OVERRIDES };
+  }
+}
+
+export function saveWyrmOverrides(next: WyrmOverrides): void {
+  try {
+    window.localStorage.setItem(WYRM_OVERRIDES_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+}
 
 export function loadStartupThemeMode(): StartupThemeMode {
   try {
@@ -271,6 +311,35 @@ export const THEMES: ThemeDef[] = [
       "--font-display": "'Cinzel', 'Georgia', 'Segoe UI', serif",
     },
   },
+  {
+    id: "alabaster-wyrm",
+    name: "Alabaster Wyrm",
+    subtitle: "Exclusive White Fantasy Dragon",
+    category: "signature",
+    previewGradient: "linear-gradient(135deg, #0A1018 0%, #152333 52%, #244058 84%, #7AD7F055 100%)",
+    accent: "#E8F4FF",
+    secondary: "#7AD7F0",
+    emblemPath: "M16,3 L22,9 L29,7 L25,16 L28,23 L16,29 L4,23 L7,16 L3,7 L10,9 Z",
+    vars: {
+      "--bg-app": "radial-gradient(circle at 50% 10%, rgba(122, 215, 240, 0.16) 0%, #152333 44%, #0A1018 100%)",
+      "--bg-bar": "rgba(10, 16, 24, 0.88)",
+      "--bg-card": "rgba(16, 27, 41, 0.74)",
+      "--bg-card-hover": "rgba(23, 38, 56, 0.86)",
+      "--bg-sunken": "rgba(9, 15, 23, 0.84)",
+      "--border-subtle": "rgba(232, 244, 255, 0.18)",
+      "--border-strong": "rgba(122, 215, 240, 0.56)",
+      "--text-primary": "#F2F8FF",
+      "--text-secondary": "#BFD7EC",
+      "--text-muted": "#7F9FB9",
+      "--accent": "#E8F4FF",
+      "--accent-2": "#7AD7F0",
+      "--wyrm-gold": "#D4AF37",
+      "--accent-glow": "0 0 24px rgba(122, 215, 240, 0.28), 0 0 12px rgba(232, 244, 255, 0.18)",
+      "--radius-card": "12px",
+      "--radius-ctrl": "8px",
+      "--font-display": "'Cinzel', 'Georgia', 'Segoe UI Variable', serif",
+    },
+  },
 ];
 
 export function resolveSystemPrefersLight(): boolean {
@@ -421,6 +490,7 @@ export function applyThemeToDocument(
 
   if (ct) {
     root.setAttribute("data-theme", "custom");
+    root.setAttribute("data-surface", ct.mode === "light" ? "light" : "dark");
     root.setAttribute("data-custom-id", ct.id);
     root.setAttribute("data-card-style", ct.card_style);
     root.style.colorScheme = ct.mode === "light" ? "light" : "dark";
@@ -442,19 +512,36 @@ export function applyThemeToDocument(
   let resolvedLight = def.id === "light" || def.id === "liquid-glass-light";
   if (def.id === "system") {
     resolvedLight = resolveSystemPrefersLight();
-  } else if (def.id === "material" && surfaceAppearance) {
+  } else if ((def.id === "material" || def.id === "arcane") && surfaceAppearance) {
     resolvedLight =
       surfaceAppearance === "light" ||
       (surfaceAppearance === "system" && resolveSystemPrefersLight());
   }
 
   root.setAttribute("data-theme", def.id);
+  root.setAttribute("data-surface", resolvedLight ? "light" : "dark");
   root.style.colorScheme = resolvedLight ? "light" : "dark";
 
   const baseVars: Record<string, string> =
     def.id === "system" && resolvedLight
       ? { ...(THEMES.find((t) => t.id === "light") ?? def).vars }
       : { ...def.vars };
+
+  if (def.id === "arcane" && resolvedLight) {
+    baseVars["--bg-app"] = "radial-gradient(circle at 50% 14%, #EFE8FF 0%, #F7F4FF 52%, #EAE3FA 100%)";
+    baseVars["--bg-bar"] = "rgba(255, 255, 255, 0.90)";
+    baseVars["--bg-card"] = "rgba(255, 255, 255, 0.88)";
+    baseVars["--bg-card-hover"] = "#FFFFFF";
+    baseVars["--bg-sunken"] = "#EDE8F9";
+    baseVars["--border-subtle"] = "rgba(124, 58, 237, 0.16)";
+    baseVars["--border-strong"] = "rgba(124, 58, 237, 0.44)";
+    baseVars["--text-primary"] = "#1A1033";
+    baseVars["--text-secondary"] = "#48376B";
+    baseVars["--text-muted"] = "#716094";
+    baseVars["--accent"] = "#7C3AED";
+    baseVars["--accent-2"] = "#0D9488";
+    baseVars["--accent-glow"] = "0 4px 20px rgba(124, 58, 237, 0.18)";
+  }
 
   if (def.id === "material" && resolvedLight) {
     baseVars["--bg-app"] = "#F4F5FA";
@@ -482,6 +569,17 @@ export function applyThemeToDocument(
     baseVars["--accent"] = windowsAccentHex;
     baseVars["--border-strong"] = `${windowsAccentHex}66`;
     baseVars["--accent-glow"] = `0 0 20px ${windowsAccentHex}33`;
+  }
+
+  if (def.id === "alabaster-wyrm") {
+    const ov = loadWyrmOverrides();
+    baseVars["--accent"] = ov.pearlHex;
+    baseVars["--accent-2"] = ov.cyanHex;
+    baseVars["--wyrm-gold"] = ov.goldHex;
+    baseVars["--border-subtle"] = rgba(ov.pearlHex, 0.18);
+    baseVars["--border-strong"] = rgba(ov.cyanHex, 0.56);
+    baseVars["--accent-glow"] = `0 0 24px ${rgba(ov.cyanHex, 0.30)}, 0 0 12px ${rgba(ov.pearlHex, 0.18)}`;
+    baseVars["--bg-app"] = `radial-gradient(circle at 50% 10%, ${rgba(ov.cyanHex, 0.18)} 0%, #152333 44%, #0A1018 100%)`;
   }
 
   for (const [k, v] of Object.entries(baseVars)) {

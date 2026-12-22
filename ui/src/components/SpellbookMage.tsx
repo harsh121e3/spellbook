@@ -40,7 +40,37 @@ interface SpellbookMageProps extends MageAppearance {
   secondary?: string;
   size?: number | string;
   interactive?: boolean;
+  loadPct?: number;
+  fanRpm?: number;
+  soundEnabled?: boolean;
+  onBattery?: boolean;
+  arcaneEnchanted?: boolean;
   onCast?: () => void;
+}
+
+function playSoftSpellChime() {
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const now = ctx.currentTime;
+    [659.25, 987.77, 1318.51].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t0 = now + i * 0.055;
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, t0);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(0.045 - i * 0.01, t0 + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.55);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.6);
+    });
+    window.setTimeout(() => void ctx.close().catch(() => {}), 800);
+  } catch {
+    // ignore audio block
+  }
 }
 
 const isHex = (v?: string): v is string => Boolean(v && /^#[0-9a-fA-F]{6}$/.test(v.trim()));
@@ -84,17 +114,27 @@ export function SpellbookMage({
   secondary,
   size = "100%",
   interactive = true,
+  loadPct = 25,
+  fanRpm = 2000,
+  soundEnabled = false,
+  onBattery = false,
+  arcaneEnchanted = false,
   onCast,
 }: SpellbookMageProps) {
   const [casting, setCasting] = useState(false);
   const [awakeningBurst, setAwakeningBurst] = useState(false);
   const [eyeOffset, setEyeOffset] = useState({ x: 0, y: 0 });
+  const [hoverLean, setHoverLean] = useState({ tilt: 0, tx: 0, ty: 0, near: false });
   const svgRef = useRef<SVGSVGElement | null>(null);
   const prevAwakenedRef = useRef(false);
 
   const isOverdrive = mood === "overdrive";
   const isCharging = mood === "charging";
   const isAwakened = isOverdrive && Boolean(overdriveEnabled);
+  const clampedLoad = Math.max(0, Math.min(100, loadPct));
+  const rpmNorm = Math.max(0, Math.min(1, (fanRpm - 1800) / 4000));
+  const isSereneMeditation = (onBattery || (mood === "idle" && clampedLoad < 22)) && !casting && !isOverdrive;
+  const orbitSec = Math.max(1.2, 4.4 - (clampedLoad / 100) * 1.9 - rpmNorm * 1.1).toFixed(2);
 
   useEffect(() => {
     if (isAwakened && !prevAwakenedRef.current) {
@@ -172,12 +212,16 @@ export function SpellbookMage({
   const hairMid = isHex(hairHex) ? hairHex.trim() : "#D9D2F6";
   const hairBot = isHex(hairHex) ? shiftHexLight(hairHex, -52) : "#776CA8";
 
-  // Subtle cursor-tracking pupils across the window
+  // Subtle cursor-tracking pupils + hover head/staff/aura lean when near centerpiece
   useEffect(() => {
     if (!interactive) return;
     let raf = 0;
     let tx = 0;
     let ty = 0;
+    let leanTilt = 0;
+    let leanX = 0;
+    let leanY = 0;
+    let near = false;
     const onMove = (e: MouseEvent) => {
       const el = svgRef.current;
       if (!el) return;
@@ -188,10 +232,16 @@ export function SpellbookMage({
       const mag = Math.min(1, dist / 260);
       tx = (dx / dist) * 2.1 * mag;
       ty = (dy / dist) * 1.5 * mag;
+      near = dist < 240;
+      const prox = near ? 1 - dist / 240 : 0;
+      leanTilt = Math.max(-4.5, Math.min(4.5, (dx / 180) * 4.2 * (0.4 + prox * 0.6)));
+      leanX = Math.max(-5, Math.min(5, (dx / 220) * 4.5 * prox));
+      leanY = Math.max(-3.5, Math.min(3.5, (dy / 220) * 3.2 * prox));
       if (!raf) {
         raf = window.requestAnimationFrame(() => {
           raf = 0;
           setEyeOffset({ x: tx, y: ty });
+          setHoverLean({ tilt: leanTilt, tx: leanX, ty: leanY, near });
         });
       }
     };
@@ -205,8 +255,9 @@ export function SpellbookMage({
   const triggerCast = () => {
     if (!interactive) return;
     setCasting(true);
+    if (soundEnabled) playSoftSpellChime();
     onCast?.();
-    window.setTimeout(() => setCasting(false), 900);
+    window.setTimeout(() => setCasting(false), 920);
   };
 
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -216,13 +267,18 @@ export function SpellbookMage({
     <svg
       ref={svgRef}
       viewBox="0 0 240 240"
-      className={`code-mage-svg mage-mood-${mood} ${casting ? "mage-casting" : ""}`}
+      className={`code-mage-svg mage-mood-${mood} ${casting ? "mage-casting" : ""} ${isSereneMeditation ? "mage-serene" : ""} ${clampedLoad >= 60 || rpmNorm >= 0.45 ? "mage-highload" : ""}`}
       style={{
         width: size,
         height: size,
         overflow: "visible",
         cursor: interactive ? "pointer" : "default",
         userSelect: "none",
+        ["--mage-orbit-dur" as string]: `${orbitSec}s`,
+        transform: hoverLean.near
+          ? `translate(${hoverLean.tx.toFixed(1)}px, ${hoverLean.ty.toFixed(1)}px) rotate(${hoverLean.tilt.toFixed(2)}deg)`
+          : undefined,
+        transition: "transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)",
       }}
       onClick={triggerCast}
       role={interactive ? "button" : undefined}
@@ -284,24 +340,44 @@ export function SpellbookMage({
       {/* 1. AMBIENT BREATHING AURA */}
       <circle cx="120" cy="124" r="88" fill={`url(#${uid}-aura)`} className="mage-aura-breathe" />
 
-      {/* 2. CLICK-TO-CAST & AWAKENING TRANSFORMATION SHOCKWAVES */}
+      {/* 1B. FLOATING SHOULDER RUNE GLYPHS (IDLE LIFE + LOAD REACTIVE ORBIT) */}
+      {(arcaneEnchanted || isOverdrive || clampedLoad >= 40) && (
+        <g aria-hidden="true" opacity={isSereneMeditation ? "0.48" : "0.86"}>
+          <g className="mage-shoulder-glyph-l" filter={`url(#${uid}-glow)`}>
+            <polygon points="58,108 63,100 68,108 63,116" fill="none" stroke={secondCol} strokeWidth="1.3" />
+            <circle cx="63" cy="108" r="1.8" fill={primaryCol} />
+          </g>
+          <g className="mage-shoulder-glyph-r" filter={`url(#${uid}-glow)`}>
+            <polygon points="172,96 177,88 182,96 177,104" fill="none" stroke={primaryCol} strokeWidth="1.3" />
+            <circle cx="177" cy="96" r="1.8" fill={secondCol} />
+          </g>
+          {arcaneEnchanted && (
+            <g className="mage-shoulder-glyph-top" filter={`url(#${uid}-glow)`}>
+              <path d="M120,24 L123,31 L130,34 L123,37 L120,44 L117,37 L110,34 L117,31 Z" fill={isOverdrive ? "#FACC15" : "#34D399"} fillOpacity="0.82" />
+            </g>
+          )}
+        </g>
+      )}
+
+      {/* 2. CLICK-TO-CAST & AWAKENING TRANSFORMATION SHOCKWAVES (ROTATING SACRED RUNE CIRCLE) */}
       {(casting || awakeningBurst) && (
         <g>
           <circle
             cx="120"
             cy="120"
-            r={awakeningBurst ? "60" : "56"}
+            r={awakeningBurst ? "64" : "60"}
             fill="none"
             stroke={awakeningBurst ? primaryCol : secondCol}
             strokeWidth={awakeningBurst ? "3" : "2.4"}
+            strokeDasharray="16 8 4 8"
             className={awakeningBurst ? "mage-awaken-ring" : "mage-cast-shockwave"}
-            filter={awakeningBurst ? `url(#${uid}-glow)` : undefined}
+            filter={`url(#${uid}-glow)`}
           />
           <polygon
-            points="120,56 174,120 120,184 66,120"
+            points="120,52 178,120 120,188 62,120"
             fill="none"
             stroke={awakeningBurst ? secondCol : primaryCol}
-            strokeWidth={awakeningBurst ? "2.1" : "1.6"}
+            strokeWidth={awakeningBurst ? "2.1" : "1.8"}
             className={awakeningBurst ? "mage-awaken-ring" : "mage-cast-shockwave"}
           />
         </g>

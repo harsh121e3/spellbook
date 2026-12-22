@@ -671,13 +671,13 @@ export const api = {
   async checkAppUpdate(): Promise<AppUpdateInfo> {
     if (!isTauri()) {
       return {
-        current_version: "1.2.2",
-        latest_version: "1.2.2",
+        current_version: "1.3.0",
+        latest_version: "1.3.0",
         update_available: false,
-        release_name: "Spellbook v1.2.2",
-        release_notes: "## Spellbook v1.2.2\n- 4 Home Dashboard Layouts (Arcane Altar, G-Helper Focus, Fantasy Grimoire, Cyber Cockpit)\n- Visual ASUS GameVisual & Kelvin Colour Balance + Interactive FPS HUD Preview\n- Dynamic Interactive RGB Keyboard + Custom In-App Colour Studio & 7 Saved Colour Slots\n- Clear Grouped Updates Page with In-App Release Notes",
-        release_url: "https://github.com/harsh121e3/spellbook/releases/tag/v1.2.2",
-        asset_name: "Spellbook-v1.2.2-win64.exe",
+        release_name: "Spellbook v1.3.0",
+        release_notes: "## Spellbook v1.3.0 — Alabaster Wyrm & Living Arcane Vines\n- Exclusive 5th Built-in Theme: **Alabaster Wyrm** (White Fantasy Dragon Crest, Frost-Scale particle physics, Dragon Startup Drop, crystalline border-sweep, Mini-HUD sync & Pearl/Cyan RGB sync)\n- Upgraded **Arcane Theme**: Living Enchanted Vines, interactive cursor-tracking/spellcasting Mage, Dark/Light/System mode support, Mini-HUD curling vines & Mana-Ripple RGB sync",
+        release_url: "https://github.com/harsh121e3/spellbook/releases/tag/v1.3.0",
+        asset_name: "Spellbook-v1.3.0-win64.exe",
         download_url: null,
         asset_size_bytes: 11_980_000,
         published_at: "2026-12-22",

@@ -9,9 +9,12 @@ import {
   HardDrive,
   Keyboard,
   Layers,
+  Lock,
   Mic,
   MicOff,
   Monitor,
+  Moon,
+  MousePointer,
   Shield,
   Sparkles,
   Sun,
@@ -28,6 +31,7 @@ import type {
   SpellbookConfig,
   TelemetrySnapshot,
 } from "../types";
+import { AlabasterWyrmCrest } from "./AlabasterWyrmCrest";
 import { SpellbookMage, type MageMood } from "./SpellbookMage";
 import { HomeVitalsDeck } from "./HomeVitalsDeck";
 import { TempHistoryChart } from "./TempHistoryChart";
@@ -81,24 +85,84 @@ export interface HomeLayoutSharedProps {
 }
 
 /**
- * G-HELPER FOCUS HOME LAYOUT
- * A calm, symmetric, G-Helper-inspired command deck with generous breathing room,
- * properly proportioned Code Mage avatar header, clean 2x2 hardware grid, and live thermal graph.
+ * G-HELPER FOCUS — TACTILE BENTO CONTROL DECK
+ * Unique asymmetric Apple Control Center × G-Helper precision studio:
+ * - Left Tall Spotlight Monolith (Centerpiece Pedestal, Radial Micro-Arcs, 2×3 Tactile Control Tiles)
+ * - Right Sculpted Bento Command Studio (3 Tall Profile Cards, Live GPU Signal Path,
+ *   Luminous Filled Brightness Track, 10-Segment Battery Cap Meter, Live RGB Aura Strip)
  */
 export function GHelperFocusHome(p: HomeLayoutSharedProps) {
   const { config, caps, tel, activeProfile, lore, activeCustomTheme } = p;
   const gpuSleeping = tel.hw_gpu_eco === true || config.gpu_mode === "eco";
   const shortModel = caps.device_model.replace(/^ASUS\s+/i, "");
-  const hudLabel = !config.hud.enabled ? "Off" : config.hud.game_only ? "Armed" : "On";
+  const hudLabel = !config.hud.enabled ? "Off" : config.hud.game_only ? "Auto" : "On";
   const showMage = (activeCustomTheme?.centerpiece_mode ?? "mage-ring") !== "emblem";
+  const batPct = Math.max(0, Math.min(100, tel.battery_percent ?? 80));
+  const activeCap = config.charge_once_to_100 ? 100 : config.charge_limit_percent;
+  const maxFanRpm = Math.max(tel.cpu_fan_rpm ?? 0, tel.gpu_fan_rpm ?? 0);
+
+  // Micro SVG arc circumference for r=24 => 2 * PI * 24 = 150.8
+  const arcC = 150.8;
+  const cpuArcFill = arcC * (1 - Math.max(0.06, Math.min(1, p.cpuPct / 100)));
+  const gpuArcFill = arcC * (1 - (gpuSleeping ? 0.08 : Math.max(0.06, Math.min(1, p.gpuPct / 100))));
+
+  const perfMeta: Record<"silent" | "balanced" | "turbo", { sub: string; watt: string }> = {
+    silent: { sub: "Whisper quiet", watt: `${config.silent_profile.spl_watts}W` },
+    balanced: { sub: "Adaptive daily", watt: `${config.balanced_profile.spl_watts}W` },
+    turbo: { sub: "Unleashed max", watt: `${config.turbo_profile.spl_watts}W` },
+  };
+
+  const auraPreviewBg =
+    config.aura.brightness === 0
+      ? "rgba(100, 116, 139, 0.25)"
+      : config.aura.accent_sync
+        ? caps.windows_accent_hex
+        : config.aura.mode === "colorcycle"
+          ? "linear-gradient(90deg, #FF2E4C, #FACC15, #2EE59D, #00E5FF, #C892FF)"
+          : `linear-gradient(90deg, ${config.aura.color1_hex}, ${config.aura.color2_hex})`;
 
   return (
     <div className="focus-home-root">
-      {/* 1. SLEEK UNIFIED IDENTITY & LIVE TELEMETRY HEADER */}
-      <section className="card focus-hero-bar">
-        <div className="focus-hero-identity">
-          <div className="focus-avatar-ring">
-            {showMage ? (
+      {/* FLOATING PRECISION STATUS RIBBON */}
+      <div className="focus-ribbon">
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <span className="focus-live-dot" data-ac={tel.power_source !== "battery"} />
+          <span style={{ fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 800, color: "var(--text-primary)" }}>
+            {shortModel}
+          </span>
+          <span className="focus-chip">{caps.bios_version}</span>
+          <span className="focus-chip accent">{lore.badge}</span>
+          <span className="focus-chip">
+            {caps.display.width}×{caps.display.height} · {caps.display.current_hz} Hz
+          </span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
+          <span>{tel.power_source === "battery" ? "On Battery" : "AC Connected"}</span>
+          <span style={{ opacity: 0.4 }}>·</span>
+          <span>{maxFanRpm.toLocaleString()} RPM</span>
+          {p.homeActionMsg && (
+            <>
+              <span style={{ opacity: 0.4 }}>·</span>
+              <span style={{ color: "var(--accent)", fontWeight: 700 }}>{p.homeActionMsg}</span>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* ASYMMETRIC PRECISION BENTO DECK: LEFT SPOTLIGHT MONOLITH | RIGHT COMMAND STUDIO */}
+      <section className="focus-bento-stage">
+        {/* LEFT TALL SPOTLIGHT MONOLITH */}
+        <aside className="card focus-monolith">
+          <div className="focus-pedestal">
+            <div className="focus-pedestal-halo" />
+            {config.theme === "alabaster-wyrm" && !activeCustomTheme ? (
+              <AlabasterWyrmCrest
+                mode={config.performance_mode}
+                loadPct={Math.max(p.cpuPct, p.gpuPct)}
+                fanRpm={maxFanRpm}
+                size={134}
+              />
+            ) : showMage ? (
               <SpellbookMage
                 variant={activeCustomTheme?.mage_variant ?? "classic"}
                 hairStyle={activeCustomTheme?.mage_hair_style}
@@ -120,317 +184,418 @@ export function GHelperFocusHome(p: HomeLayoutSharedProps) {
                 overdriveFaceMark={activeCustomTheme?.mage_overdrive_face_mark}
                 overdriveEyeHex={activeCustomTheme?.mage_overdrive_eye_hex}
                 mood={p.mageMood}
-                size={76}
+                loadPct={Math.max(p.cpuPct, p.gpuPct)}
+                fanRpm={maxFanRpm}
+                soundEnabled={config.startup_sound}
+                onBattery={tel.power_source === "battery"}
+                arcaneEnchanted={config.theme === "arcane" && !activeCustomTheme}
+                size={132}
               />
             ) : p.activeEmblemUrl ? (
               <img
                 src={p.activeEmblemUrl}
                 alt=""
-                style={{ width: 64, height: 64, objectFit: "cover", borderRadius: "50%" }}
+                style={{ width: 108, height: 108, objectFit: "cover", borderRadius: "50%", position: "relative", zIndex: 1 }}
               />
             ) : (
-              <Cpu size={28} style={{ color: "var(--accent)" }} />
+              <Cpu size={44} style={{ color: "var(--accent)", position: "relative", zIndex: 1 }} />
             )}
-          </div>
-          <div>
-            <div style={{ fontFamily: "var(--font-display)", fontSize: 19, fontWeight: 800, color: "var(--text-primary)" }}>
-              {shortModel}
-            </div>
-            <div style={{ fontSize: 11.5, color: "var(--text-muted)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
-              <span>{caps.bios_version}</span>
-              <span style={{ opacity: 0.4 }}>·</span>
-              <span style={{ color: "var(--accent)", fontWeight: 700 }}>{lore.badge}</span>
-              <span style={{ opacity: 0.4 }}>·</span>
-              <span>{caps.display.width}×{caps.display.height} @ {caps.display.current_hz} Hz</span>
+            <div className="focus-pedestal-badge">
+              <span>{lore.perfLabels[config.performance_mode]}</span>
+              <span style={{ opacity: 0.45 }}>·</span>
+              <span>{activeProfile.spl_watts}W</span>
             </div>
           </div>
-        </div>
 
-        {/* Clean 3-Stat Live Telemetry Pills */}
-        <div className="focus-telemetry-strip">
-          <button type="button" className="focus-metric-pill" onClick={() => p.onOpenPage("performance")}>
-            <span className="focus-metric-label">CPU</span>
-            <span className="focus-metric-main">
-              {tel.cpu_temp_c != null ? `${Math.round(tel.cpu_temp_c)}°C` : "—"}
-            </span>
-            <span className="focus-metric-sub">
-              {tel.cpu_watts != null ? `${Math.round(tel.cpu_watts)}W` : "—"} · {(tel.cpu_fan_rpm ?? 0).toLocaleString()} RPM
-            </span>
-          </button>
+          {/* DUAL RADIAL MICRO-ARCS (CPU & GPU) */}
+          <div className="focus-arc-pair">
+            <button type="button" className="focus-arc-tile" onClick={() => p.onOpenPage("performance")}>
+              <div className="focus-arc-ring-wrap">
+                <svg viewBox="0 0 60 60" width="56" height="56">
+                  <circle cx="30" cy="30" r="24" fill="none" stroke="var(--border-subtle)" strokeWidth="4" />
+                  <circle
+                    cx="30"
+                    cy="30"
+                    r="24"
+                    fill="none"
+                    stroke="var(--accent)"
+                    strokeWidth="4.2"
+                    strokeLinecap="round"
+                    strokeDasharray={arcC}
+                    strokeDashoffset={cpuArcFill}
+                    transform="rotate(-90 30 30)"
+                    style={{ transition: "stroke-dashoffset 0.5s ease" }}
+                  />
+                </svg>
+                <span className="focus-arc-val">
+                  {tel.cpu_temp_c != null ? `${Math.round(tel.cpu_temp_c)}°` : "—"}
+                </span>
+              </div>
+              <div className="focus-arc-meta">
+                <span className="focus-arc-name">CPU</span>
+                <span className="focus-arc-sub">{tel.cpu_watts != null ? `${Math.round(tel.cpu_watts)}W` : "—"}</span>
+              </div>
+            </button>
 
-          <button type="button" className="focus-metric-pill" onClick={() => p.onOpenPage("display")}>
-            <span className="focus-metric-label">GPU</span>
-            <span className="focus-metric-main" style={{ color: gpuSleeping ? "var(--accent-2)" : "var(--text-primary)" }}>
-              {gpuSleeping ? "ECO" : tel.gpu_temp_c != null ? `${Math.round(tel.gpu_temp_c)}°C` : "Idle"}
-            </span>
-            <span className="focus-metric-sub">
-              {gpuSleeping
-                ? "dGPU Sleeping"
-                : `${tel.gpu_watts != null ? `${Math.round(tel.gpu_watts)}W · ` : ""}${(tel.gpu_fan_rpm ?? 0).toLocaleString()} RPM`}
-            </span>
-          </button>
-
-          <button type="button" className="focus-metric-pill" onClick={() => p.onOpenPage("battery")}>
-            <span className="focus-metric-label">BATTERY</span>
-            <span className="focus-metric-main">{tel.battery_percent ?? 0}%</span>
-            <span className="focus-metric-sub">
-              {tel.power_source === "battery" ? "On Battery" : `AC · Cap ${config.charge_once_to_100 ? 100 : config.charge_limit_percent}%`}
-            </span>
-          </button>
-        </div>
-      </section>
-
-      {/* 2. CLEAN 2x2 G-HELPER HARDWARE COMMAND GRID */}
-      <section className="focus-grid-2">
-        {/* Card 1: Power Mode */}
-        <div className="card focus-panel">
-          <div className="focus-panel-head">
-            <span className="dock-label">
-              <Zap size={13} /> {lore.dockTitles?.power ?? "Power Profile"}
-            </span>
-            <button
-              type="button"
-              className={`dock-btn ${activeProfile.apply_custom_fans ? "active-2" : ""}`}
-              style={{ flex: "none", padding: "3px 9px", fontSize: 10.5 }}
-              title="Toggle Custom Fan Curves vs ASUS BIOS Auto"
-              onClick={p.onToggleCustomFans}
-            >
-              <Fan size={10} style={{ verticalAlign: "middle", marginRight: 4 }} />
-              Fans: {activeProfile.apply_custom_fans ? "Custom" : "BIOS Auto"}
+            <button type="button" className="focus-arc-tile" onClick={() => p.onOpenPage("display")}>
+              <div className="focus-arc-ring-wrap">
+                <svg viewBox="0 0 60 60" width="56" height="56">
+                  <circle cx="30" cy="30" r="24" fill="none" stroke="var(--border-subtle)" strokeWidth="4" />
+                  <circle
+                    cx="30"
+                    cy="30"
+                    r="24"
+                    fill="none"
+                    stroke="var(--accent-2)"
+                    strokeWidth="4.2"
+                    strokeLinecap="round"
+                    strokeDasharray={arcC}
+                    strokeDashoffset={gpuArcFill}
+                    transform="rotate(-90 30 30)"
+                    style={{ transition: "stroke-dashoffset 0.5s ease" }}
+                  />
+                </svg>
+                <span className="focus-arc-val" style={{ fontSize: gpuSleeping ? 10.5 : 13, color: gpuSleeping ? "var(--accent-2)" : "var(--text-primary)" }}>
+                  {gpuSleeping ? "ECO" : tel.gpu_temp_c != null ? `${Math.round(tel.gpu_temp_c)}°` : "IDLE"}
+                </span>
+              </div>
+              <div className="focus-arc-meta">
+                <span className="focus-arc-name">GPU</span>
+                <span className="focus-arc-sub">
+                  {gpuSleeping ? "0W Off" : tel.gpu_watts != null ? `${Math.round(tel.gpu_watts)}W` : "Ready"}
+                </span>
+              </div>
             </button>
           </div>
-          <div className="dock-pills" style={{ gap: 7 }}>
-            {(["silent", "balanced", "turbo"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                className={`dock-btn ${config.performance_mode === m ? "active" : ""}`}
-                style={{ padding: "9px 10px", fontSize: 12.5 }}
-                onClick={() => p.onSetPerformanceMode(m)}
-              >
-                {lore.perfLabels[m]}
-              </button>
-            ))}
-          </div>
-          <div className="dock-sub">
-            {tel.manual_override_active
-              ? "Manual override active"
-              : config.automation.enabled && !config.automation.paused
-                ? `Auto-Boost armed · ${activeProfile.spl_watts}W / ${activeProfile.cpu_temp_limit_c}°C`
-                : `Power ceiling: ${activeProfile.spl_watts}W sustained / ${activeProfile.fppt_watts}W peak`}
-          </div>
-        </div>
 
-        {/* Card 2: GPU Mode */}
-        <div className="card focus-panel">
-          <div className="focus-panel-head">
-            <span className="dock-label">
-              <Cpu size={13} /> {lore.dockTitles?.gpu ?? "GPU Mode"}
-            </span>
-            <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--accent-2)" }}>
-              {p.muxRebootPending
-                ? "Restart Pending"
-                : tel.hw_gpu_eco === true
-                  ? "dGPU Off (0W)"
-                  : config.gpu_mode === "ultimate"
-                    ? "Direct MUX"
-                    : "Hybrid Optimus"}
-            </span>
-          </div>
-          <div className="dock-pills" style={{ gap: 6 }}>
-            {(["eco", "standard", "optimized", "ultimate"] as GpuMode[]).map((g) => {
-              const unsupported =
-                (g === "ultimate" && !caps.supports_gpu_mux) ||
-                ((g === "eco" || g === "optimized") && !caps.supports_gpu_eco);
-              return (
-                <button
-                  key={g}
-                  type="button"
-                  className={`dock-btn ${config.gpu_mode === g ? "active-2" : ""}`}
-                  style={{
-                    padding: "9px 8px",
-                    fontSize: 12,
-                    opacity: unsupported ? 0.4 : 1,
-                    cursor: unsupported ? "not-allowed" : "pointer",
-                  }}
-                  disabled={p.gpuBusy || unsupported}
-                  onClick={() => p.onRequestGpuMode(g)}
-                >
-                  {lore.gpuLabels[g]}
-                </button>
-              );
-            })}
-          </div>
-          <div className="dock-sub">
-            {config.gpu_mode === "eco"
-              ? "Maximum battery life — discrete GPU physically powered off."
-              : config.gpu_mode === "optimized"
-                ? "Hybrid on AC power · automatically switches to Eco on battery."
-                : config.gpu_mode === "ultimate"
-                  ? "Direct BIOS MUX to discrete GPU (restart required)."
-                  : "Hybrid mode — discrete GPU wakes for games and sleeps when idle."}
-          </div>
-        </div>
-
-        {/* Card 3: Display & Battery Cap */}
-        <div className="card focus-panel">
-          <div className="focus-panel-head">
-            <span className="dock-label">
-              <Monitor size={13} /> Screen &amp; Battery Limit
-            </span>
-            <span style={{ fontSize: 11, fontWeight: 800, color: "var(--accent)" }}>
-              {config.screen_brightness}% Brightness
-            </span>
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <Sun size={13} style={{ color: "var(--accent)", flexShrink: 0 }} />
-            <input
-              type="range"
-              min={5}
-              max={100}
-              value={config.screen_brightness}
-              onChange={(e) => p.onScreenBrightness(Number(e.target.value))}
-              style={{ flex: 1 }}
-            />
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-            <div className="dock-pills" style={{ flex: "1 1 150px" }}>
-              {caps.display.available_hz.map((hz) => (
-                <button
-                  key={hz}
-                  type="button"
-                  className={`dock-btn ${caps.display.current_hz === hz ? "active" : ""}`}
-                  onClick={() => p.onSetRefreshRate(hz)}
-                >
-                  {hz} Hz
-                </button>
-              ))}
-              {caps.supports_overdrive && (
-                <button
-                  type="button"
-                  className={`dock-btn ${config.screen_overdrive ? "active-2" : ""}`}
-                  title="Panel Overdrive (3 ms response)"
-                  onClick={p.onToggleOverdrive}
-                >
-                  OD
-                </button>
-              )}
-            </div>
-
-            <div className="dock-pills" style={{ flex: "1 1 150px" }}>
-              {[60, 80, 100].map((cap) => (
-                <button
-                  key={cap}
-                  type="button"
-                  className={`dock-btn ${!config.charge_once_to_100 && config.charge_limit_percent === cap ? "active" : ""}`}
-                  title={`Stop battery charging at ${cap}%`}
-                  onClick={() => p.onSetBatteryLimit(cap)}
-                >
-                  <BatteryCharging size={10} style={{ verticalAlign: "middle", marginRight: 2 }} />
-                  {cap}%
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Card 4: Keyboard Light & Daily Hardware Switches */}
-        <div className="card focus-panel">
-          <div className="focus-panel-head">
-            <span className="dock-label">
-              <Keyboard size={13} /> Keyboard &amp; Quick Switches
-            </span>
-            <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--accent)" }}>
-              RGB: {BRIGHTNESS_LABELS[config.aura.brightness] ?? config.aura.brightness}
-            </span>
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <div className="dock-pills" style={{ flex: "1 1 165px" }}>
-              {(
-                [
-                  { id: "static", label: "Static" },
-                  { id: "breathe", label: "Breathe" },
-                  { id: "keypressripple", label: "Ripple" },
-                ] as { id: AuraMode; label: string }[]
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`dock-btn ${!config.aura.accent_sync && config.aura.mode === item.id ? "active" : ""}`}
-                  onClick={() => p.onQuickLightMode(item.id)}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={3}
-              step={1}
-              value={config.aura.brightness}
-              onChange={(e) => p.onSetLightBrightness(Number(e.target.value))}
-              style={{ width: 92 }}
-            />
-          </div>
-
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {/* 2x3 APPLE-CONTROL-CENTER TACTILE QUICK SWITCHES */}
+          <div className="focus-cc-grid">
             <button
               type="button"
-              className={`dock-btn ${config.touchpad_enabled ? "active" : ""}`}
-              style={{ flex: "none", padding: "5px 9px" }}
+              className={`focus-cc-btn ${config.touchpad_enabled ? "active" : ""}`}
               onClick={p.onToggleTouchpad}
             >
-              Touchpad: {config.touchpad_enabled ? "On" : "Off"}
+              <MousePointer size={14} />
+              <span>Touchpad</span>
+              <small>{config.touchpad_enabled ? "On" : "Off"}</small>
             </button>
+
             <button
               type="button"
-              className={`dock-btn ${p.micMuted ? "active-2" : ""}`}
-              style={{ flex: "none", padding: "5px 9px", display: "inline-flex", alignItems: "center", gap: 4 }}
+              className={`focus-cc-btn ${p.micMuted ? "active-2" : ""}`}
               onClick={p.onToggleMic}
             >
-              {p.micMuted ? <MicOff size={11} /> : <Mic size={11} />}
-              Mic: {p.micMuted ? "Muted" : "Live"}
+              {p.micMuted ? <MicOff size={14} /> : <Mic size={14} />}
+              <span>Mic</span>
+              <small>{p.micMuted ? "Muted" : "Live"}</small>
             </button>
+
             <button
               type="button"
-              className={`dock-btn ${config.fn_lock ? "active" : ""}`}
-              style={{ flex: "none", padding: "5px 9px" }}
+              className={`focus-cc-btn ${config.fn_lock ? "active" : ""}`}
               onClick={p.onToggleFnLock}
             >
-              Fn-Lock: {config.fn_lock ? "On" : "Off"}
+              <Lock size={14} />
+              <span>Fn-Lock</span>
+              <small>{config.fn_lock ? "On" : "Off"}</small>
             </button>
+
             <button
               type="button"
-              className={`dock-btn ${config.hud.enabled ? "active" : ""}`}
-              style={{ flex: "none", padding: "5px 9px", display: "inline-flex", alignItems: "center", gap: 4 }}
+              className={`focus-cc-btn ${config.hud.enabled ? "active" : ""}`}
               onClick={p.onToggleHud}
             >
-              <Layers size={11} />
-              HUD: {hudLabel}
+              <Layers size={14} />
+              <span>FPS HUD</span>
+              <small>{hudLabel}</small>
             </button>
+
             <button
               type="button"
-              className="dock-btn"
-              style={{ flex: "none", padding: "5px 9px", display: "inline-flex", alignItems: "center", gap: 4 }}
+              className={`focus-cc-btn ${activeProfile.apply_custom_fans ? "active-2" : ""}`}
+              onClick={p.onToggleCustomFans}
+            >
+              <Fan size={14} />
+              <span>Fans</span>
+              <small>{activeProfile.apply_custom_fans ? "Custom" : "Auto"}</small>
+            </button>
+
+            <button
+              type="button"
+              className="focus-cc-btn"
               onClick={() => p.onOpenPage("games")}
             >
-              <Gamepad2 size={11} />
-              Games ({config.automation.app_rules.length})
+              <Gamepad2 size={14} />
+              <span>Games</span>
+              <small>{config.automation.app_rules.length} Armed</small>
             </button>
           </div>
-          {p.homeActionMsg && (
-            <div style={{ fontSize: 11, color: "var(--accent)", fontWeight: 600 }}>
-              {p.homeActionMsg}
+        </aside>
+
+        {/* RIGHT SCULPTED BENTO COMMAND STUDIO */}
+        <div className="focus-right-stack">
+          {/* 1. HERO SCULPTED 3-CARD PERFORMANCE SELECTOR */}
+          <div className="card focus-bento-card">
+            <div className="focus-panel-head" style={{ marginBottom: 8 }}>
+              <span className="dock-label">
+                <Zap size={13} /> {lore.dockTitles?.power ?? "Performance Mode"}
+              </span>
+              <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                {tel.manual_override_active
+                  ? "Manual override"
+                  : `${activeProfile.spl_watts}W sustained · ${activeProfile.cpu_temp_limit_c}°C cap`}
+              </span>
             </div>
-          )}
+
+            <div className="focus-perf-trio">
+              {(["silent", "balanced", "turbo"] as const).map((m) => {
+                const active = config.performance_mode === m;
+                const Icon = m === "silent" ? Moon : m === "balanced" ? Activity : Flame;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`focus-perf-tile mode-${m} ${active ? "active" : ""}`}
+                    onClick={() => p.onSetPerformanceMode(m)}
+                  >
+                    <div className="focus-perf-top">
+                      <span className="focus-perf-icon">
+                        <Icon size={15} />
+                      </span>
+                      <span className="focus-perf-watt">{perfMeta[m].watt}</span>
+                    </div>
+                    <div className="focus-perf-name">{lore.perfLabels[m]}</div>
+                    <div className="focus-perf-sub">{perfMeta[m].sub}</div>
+                    <div className="focus-perf-rail" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. ASYMMETRIC MIDDLE ROW: LIVE GPU SIGNAL BENTO | LUMINOUS DISPLAY STUDIO */}
+          <div className="focus-bento-row-a">
+            {/* GPU Signal Routing Tile */}
+            <div className="card focus-bento-card">
+              <div className="focus-panel-head">
+                <span className="dock-label">
+                  <Cpu size={13} /> {lore.dockTitles?.gpu ?? "GPU Routing"}
+                </span>
+                <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--accent-2)" }}>
+                  {p.muxRebootPending
+                    ? "Restart Pending"
+                    : tel.hw_gpu_eco === true
+                      ? "dGPU Off (0W)"
+                      : config.gpu_mode === "ultimate"
+                        ? "Direct MUX"
+                        : "Hybrid Optimus"}
+                </span>
+              </div>
+
+              {/* Micro live signal-path visual */}
+              <div className="focus-gpu-flow">
+                <span className={`focus-flow-node ${config.gpu_mode !== "ultimate" ? "lit" : ""}`}>iGPU</span>
+                <span className={`focus-flow-wire ${config.gpu_mode !== "ultimate" ? "lit" : ""}`} />
+                <span className="focus-flow-node hub">MUX</span>
+                <span className={`focus-flow-wire ${!gpuSleeping ? "lit-2" : ""}`} />
+                <span className={`focus-flow-node ${!gpuSleeping ? "lit-2" : "sleep"}`}>
+                  {gpuSleeping ? "dGPU 0W" : "dGPU"}
+                </span>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 5 }}>
+                {(["eco", "standard", "optimized", "ultimate"] as GpuMode[]).map((g) => {
+                  const unsupported =
+                    (g === "ultimate" && !caps.supports_gpu_mux) ||
+                    ((g === "eco" || g === "optimized") && !caps.supports_gpu_eco);
+                  return (
+                    <button
+                      key={g}
+                      type="button"
+                      className={`dock-btn ${config.gpu_mode === g ? "active-2" : ""}`}
+                      style={{
+                        padding: "7px 4px",
+                        fontSize: 11,
+                        opacity: unsupported ? 0.4 : 1,
+                        cursor: unsupported ? "not-allowed" : "pointer",
+                      }}
+                      disabled={p.gpuBusy || unsupported}
+                      onClick={() => p.onRequestGpuMode(g)}
+                    >
+                      {lore.gpuLabels[g]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Luminous Display & Brightness Tile */}
+            <div className="card focus-bento-card">
+              <div className="focus-panel-head">
+                <span className="dock-label">
+                  <Monitor size={13} /> {lore.dockTitles?.display ?? "Display"}
+                </span>
+                <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--accent)" }}>
+                  {caps.display.current_hz} Hz {config.screen_overdrive ? "· OD" : ""}
+                </span>
+              </div>
+
+              {/* Tactile filled Apple-Control-Center luminous brightness pill */}
+              <div className="focus-luma-track">
+                <div className="focus-luma-fill" style={{ width: `${Math.max(8, config.screen_brightness)}%` }} />
+                <div className="focus-luma-overlay">
+                  <Sun size={14} />
+                  <span>Brightness</span>
+                  <strong>{config.screen_brightness}%</strong>
+                </div>
+                <input
+                  type="range"
+                  className="focus-luma-input"
+                  min={5}
+                  max={100}
+                  value={config.screen_brightness}
+                  onChange={(e) => p.onScreenBrightness(Number(e.target.value))}
+                  aria-label="Screen Brightness"
+                />
+              </div>
+
+              <div className="dock-pills" style={{ gap: 5 }}>
+                {caps.display.available_hz.map((hz) => (
+                  <button
+                    key={hz}
+                    type="button"
+                    className={`dock-btn ${caps.display.current_hz === hz ? "active" : ""}`}
+                    style={{ padding: "6px 6px", fontSize: 11.5 }}
+                    onClick={() => p.onSetRefreshRate(hz)}
+                  >
+                    {hz} Hz
+                  </button>
+                ))}
+                {caps.supports_overdrive && (
+                  <button
+                    type="button"
+                    className={`dock-btn ${config.screen_overdrive ? "active-2" : ""}`}
+                    style={{ padding: "6px 8px", fontSize: 11.5 }}
+                    title="Panel Overdrive (3 ms response)"
+                    onClick={p.onToggleOverdrive}
+                  >
+                    OD
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* 3. ASYMMETRIC LOWER ROW: 10-SEGMENT BATTERY CARE | LIVE KEYBOARD AURA STRIP */}
+          <div className="focus-bento-row-b">
+            {/* 10-Segment Battery Care Tile */}
+            <div className="card focus-bento-card">
+              <div className="focus-panel-head">
+                <span className="dock-label">
+                  <BatteryCharging size={13} /> {lore.dockTitles?.battery ?? "Battery Care"}
+                </span>
+                <span style={{ fontSize: 11.5, fontWeight: 800, color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
+                  {batPct}% · Cap {activeCap}%
+                </span>
+              </div>
+
+              {/* 10-segment glowing charge meter with limit indicator */}
+              <div className="focus-bat-segments">
+                {Array.from({ length: 10 }, (_, idx) => {
+                  const segPct = (idx + 1) * 10;
+                  const filled = batPct >= segPct - 4;
+                  const capped = segPct > activeCap;
+                  return (
+                    <span
+                      key={idx}
+                      className={`focus-bat-seg ${filled ? "filled" : ""} ${capped ? "capped" : ""}`}
+                    />
+                  );
+                })}
+              </div>
+
+              <div className="dock-pills" style={{ gap: 5 }}>
+                {[60, 80, 100].map((cap) => (
+                  <button
+                    key={cap}
+                    type="button"
+                    className={`dock-btn ${!config.charge_once_to_100 && config.charge_limit_percent === cap ? "active" : ""}`}
+                    style={{ padding: "6px 6px", fontSize: 11.5 }}
+                    onClick={() => p.onSetBatteryLimit(cap)}
+                  >
+                    {cap}%
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Live Keyboard Aura Strip Tile */}
+            <div className="card focus-bento-card">
+              <div className="focus-panel-head">
+                <span className="dock-label">
+                  <Keyboard size={13} /> {lore.dockTitles?.light ?? "Keyboard Light"}
+                </span>
+                <button
+                  type="button"
+                  style={{ background: "none", border: "none", color: "var(--accent)", fontSize: 10.5, fontWeight: 700, cursor: "pointer", padding: 0 }}
+                  onClick={() => p.onOpenPage("lighting")}
+                >
+                  Studio →
+                </button>
+              </div>
+
+              {/* Live luminous keyboard RGB preview bar */}
+              <div
+                className="focus-rgb-bar"
+                style={{
+                  background: auraPreviewBg,
+                  opacity: config.aura.brightness === 0 ? 0.35 : 0.6 + config.aura.brightness * 0.13,
+                  boxShadow: config.aura.brightness === 0 ? "none" : `0 0 14px ${config.aura.color1_hex}55`,
+                }}
+              />
+
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+                <div className="dock-pills" style={{ flex: "1 1 160px", gap: 4 }}>
+                  {(
+                    [
+                      { id: "static", label: "Static" },
+                      { id: "breathe", label: "Breathe" },
+                      { id: "keypressripple", label: "Ripple" },
+                      { id: "aurora", label: "Aurora" },
+                    ] as { id: AuraMode; label: string }[]
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`dock-btn ${!config.aura.accent_sync && config.aura.mode === item.id ? "active" : ""}`}
+                      style={{ padding: "5px 6px", fontSize: 10.5 }}
+                      onClick={() => p.onQuickLightMode(item.id)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: "inline-flex", gap: 3 }}>
+                  {[0, 1, 2, 3].map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      className={`dock-btn ${config.aura.brightness === lvl ? "active-2" : ""}`}
+                      style={{ flex: "none", padding: "5px 7px", fontSize: 10 }}
+                      title={`Brightness: ${BRIGHTNESS_LABELS[lvl]}`}
+                      onClick={() => p.onSetLightBrightness(lvl)}
+                    >
+                      {BRIGHTNESS_LABELS[lvl]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* 3. LIVE THERMAL CHART & COMPACT VITALS */}
+      {/* LIVE THERMAL TELEMETRY & VITALS */}
       <TempHistoryChart
         samples={tel.temp_history}
         fpsHistory={tel.fps_history}
@@ -484,6 +649,17 @@ export function GHelperFocusHome(p: HomeLayoutSharedProps) {
 
 function renderMageOrEmblem(p: HomeLayoutSharedProps, size: number) {
   const ct = p.activeCustomTheme;
+  if (p.config.theme === "alabaster-wyrm" && !ct) {
+    return (
+      <AlabasterWyrmCrest
+        mode={p.config.performance_mode}
+        loadPct={Math.max(p.cpuPct, p.gpuPct)}
+        fanRpm={Math.max(p.tel.cpu_fan_rpm ?? 0, p.tel.gpu_fan_rpm ?? 0)}
+        size={size}
+        compact={size < 100}
+      />
+    );
+  }
   const showMage = (ct?.centerpiece_mode ?? "mage-ring") !== "emblem";
   if (showMage) {
     return (
@@ -508,6 +684,11 @@ function renderMageOrEmblem(p: HomeLayoutSharedProps, size: number) {
         overdriveFaceMark={ct?.mage_overdrive_face_mark}
         overdriveEyeHex={ct?.mage_overdrive_eye_hex}
         mood={p.mageMood}
+        loadPct={Math.max(p.cpuPct, p.gpuPct)}
+        fanRpm={Math.max(p.tel.cpu_fan_rpm ?? 0, p.tel.gpu_fan_rpm ?? 0)}
+        soundEnabled={p.config.startup_sound}
+        onBattery={p.tel.power_source === "battery"}
+        arcaneEnchanted={p.config.theme === "arcane" && !ct}
         size={size}
       />
     );
@@ -675,7 +856,8 @@ export function FantasyGrimoireHome(p: HomeLayoutSharedProps) {
             <button type="button" className="grimoire-stat-row" onClick={() => p.onOpenPage("battery")}>
               <div className="grimoire-stat-top">
                 <span className="grimoire-stat-name">
-                  <BatteryCharging size={12} style={{ color: "var(--accent)" }} /> Mana Vessel
+                  <BatteryCharging size={12} style={{ color: "var(--accent)" }} />{" "}
+                  {config.theme === "alabaster-wyrm" ? "Heartfire" : "Mana Vessel"}
                 </span>
                 <span className="grimoire-stat-val">
                   {battPct}% · {tel.power_source === "battery" ? "Battery" : `Cap ${config.charge_once_to_100 ? 100 : config.charge_limit_percent}%`}
@@ -689,7 +871,8 @@ export function FantasyGrimoireHome(p: HomeLayoutSharedProps) {
             <div className="grimoire-stat-row static">
               <div className="grimoire-stat-top">
                 <span className="grimoire-stat-name">
-                  <Shield size={12} style={{ color: "var(--accent-2)" }} /> Arcane Memory
+                  <Shield size={12} style={{ color: "var(--accent-2)" }} />{" "}
+                  {config.theme === "alabaster-wyrm" ? "Aether Reserve" : "Arcane Memory"}
                 </span>
                 <span className="grimoire-stat-val">
                   {ramUsedGb.toFixed(1)} / {ramTotalGb.toFixed(0)} GB ({ramPct}%)

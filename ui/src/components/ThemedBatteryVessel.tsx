@@ -21,6 +21,13 @@ export function getBatteryWorldMeta(
       capLabel: "CAP",
     };
   }
+  if (theme === "alabaster-wyrm") {
+    return {
+      title: "Heartfire Reserve & Battery Care",
+      subtitle: "Live Heartfire discharge telemetry, runtime projections & ASUS EC seal.",
+      capLabel: "SEAL",
+    };
+  }
   if (theme === "arcane") {
     return {
       title: "Mana Reserve & Battery Care",
@@ -37,6 +44,7 @@ export function getBatteryWorldMeta(
 
 function resolveBatteryStyle(theme: ThemeId, customTheme?: CustomTheme): CustomBatteryStyle {
   if (customTheme) return customTheme.battery_style || "standard";
+  if (theme === "alabaster-wyrm") return "core";
   if (theme === "arcane") return "potion";
   return "standard";
 }

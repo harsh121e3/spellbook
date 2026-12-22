@@ -46,6 +46,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api, isTauri } from "./api";
+import { ArcaneVinesOverlay } from "./components/ArcaneVinesOverlay";
 import { BatteryCareView, type PowerSample } from "./components/BatteryCareView";
 import { ControllerTester } from "./components/ControllerTester";
 import { CustomThemeStudioModal } from "./components/CustomThemeStudioModal";
@@ -68,6 +69,7 @@ import { ThemeBackdrop } from "./components/ThemeBackdrop";
 import { UpdatesView } from "./components/UpdatesView";
 import { WorldParticles } from "./components/WorldParticles";
 import {
+  DEFAULT_WYRM_OVERRIDES,
   THEMES,
   applyThemeToDocument,
   createEmptyCustomTheme,
@@ -75,11 +77,14 @@ import {
   generateRandomCustomTheme,
   loadSavedAppearance,
   loadStartupThemeMode,
+  loadWyrmOverrides,
   resolveSystemPrefersLight,
   saveAppearance,
   saveStartupThemeMode,
+  saveWyrmOverrides,
   type StartupThemeMode,
   type SurfaceAppearance,
+  type WyrmOverrides,
 } from "./themes";
 import { formatPerfLabel, getThemeLore } from "./themeLore";
 import type {
@@ -87,6 +92,7 @@ import type {
   AppUpdateInfo,
   AsusServicesStatus,
   AsusUpdatesReport,
+  AuraConfig,
   AuraMode,
   CommunityThemeEntry,
   CustomTheme,
@@ -216,6 +222,12 @@ export function App() {
   const [startupThemeMode, setStartupThemeMode] = useState<StartupThemeMode>(() => loadStartupThemeMode());
   const startupThemeModeRef = useRef<StartupThemeMode>(startupThemeMode);
   startupThemeModeRef.current = startupThemeMode;
+  const [wyrmOverrides, setWyrmOverrides] = useState<WyrmOverrides>(() => loadWyrmOverrides());
+  const [wyrmSweepActive, setWyrmSweepActive] = useState(false);
+  const [arcaneBloomKey, setArcaneBloomKey] = useState(0);
+  const [arcaneBloomActive, setArcaneBloomActive] = useState(false);
+  const prevAuraBeforeWyrmRef = useRef<AuraConfig | null>(null);
+  const prevEffectTriggerRef = useRef<string>("");
   const [activeWallpaperUrl, setActiveWallpaperUrl] = useState<string | null>(null);
   const [activeEmblemUrl, setActiveEmblemUrl] = useState<string | null>(null);
   const [introClipMsg, setIntroClipMsg] = useState<string | null>(null);
@@ -433,6 +445,7 @@ export function App() {
               "material",
               "liquid-glass",
               "arcane",
+              "alabaster-wyrm",
               ...(c.custom_themes ?? []).map((t) => t.id),
             ].filter((id) => id !== c.theme);
             if (pool.length > 0) {
@@ -450,7 +463,7 @@ export function App() {
               }).catch(() => {});
             }
           }
-          if (c.startup_animation) {
+          if (c.startup_animation || c.theme === "alabaster-wyrm") {
             void (async () => {
               if (!active || document.visibilityState !== "visible") return;
               if (isTauri()) {
@@ -779,6 +792,7 @@ export function App() {
       "material",
       "liquid-glass",
       "arcane",
+      "alabaster-wyrm",
       ...(config.custom_themes ?? []).map((t) => t.id),
     ].filter((id) => id !== (randomPreviewTheme ? "" : config.theme));
     if (pool.length === 0) return;
@@ -859,7 +873,72 @@ export function App() {
       await applyMinimalStyle("material", mode, config.custom_accent_hex);
     } else if (config.theme === "liquid-glass" || config.theme === "liquid-glass-light") {
       await applyMinimalStyle("liquid-glass", mode);
+    } else if (config.theme === "arcane") {
+      await handleTheme("arcane", undefined, mode);
     }
+  };
+
+  const updateWyrmOverrides = (patch: Partial<WyrmOverrides>) => {
+    const next: WyrmOverrides = { ...wyrmOverrides, ...patch };
+    saveWyrmOverrides(next);
+    setWyrmOverrides(next);
+    if (config) {
+      applyThemeToDocument(
+        "alabaster-wyrm",
+        config.custom_accent_hex,
+        caps?.windows_accent_hex,
+        surfaceAppearanceRef.current,
+        config.custom_themes,
+      );
+    }
+  };
+
+  const handleToggleWyrmRgbSync = async () => {
+    if (!config) return;
+    const enabling = !wyrmOverrides.rgbSyncEnabled;
+    if (enabling) {
+      prevAuraBeforeWyrmRef.current = { ...config.aura };
+      updateWyrmOverrides({ rgbSyncEnabled: true });
+      const updated = await api.setAura({
+        ...config.aura,
+        accent_sync: false,
+        mode: "keypressripple",
+        color1_hex: wyrmOverrides.pearlHex,
+        color2_hex: wyrmOverrides.cyanHex,
+        speed: "normal",
+        brightness: Math.max(2, config.aura.brightness),
+      });
+      setConfig(updated);
+      setThemeStudioMsg("Wyrm Keyboard RGB synced (Pearl-White base + Glacial-Cyan ripple).");
+    } else {
+      updateWyrmOverrides({ rgbSyncEnabled: false });
+      if (prevAuraBeforeWyrmRef.current) {
+        const restored = await api.setAura(prevAuraBeforeWyrmRef.current);
+        setConfig(restored);
+        prevAuraBeforeWyrmRef.current = null;
+      }
+      setThemeStudioMsg("Wyrm Keyboard RGB sync turned off.");
+    }
+  };
+
+  const handleApplyArcaneRgb = async (accentKind: "emerald" | "rose") => {
+    if (!config) return;
+    const hitHex = accentKind === "emerald" ? "#34D399" : "#F472B6";
+    const updated = await api.setAura({
+      ...config.aura,
+      accent_sync: false,
+      mode: "keypressripple",
+      color1_hex: "#7C3AED",
+      color2_hex: hitHex,
+      speed: "normal",
+      brightness: Math.max(2, config.aura.brightness),
+    });
+    setConfig(updated);
+    setThemeStudioMsg(
+      accentKind === "emerald"
+        ? "Applied Arcane Keyboard RGB (Deep Violet + Emerald Mana-Ripple)."
+        : "Applied Arcane Keyboard RGB (Deep Violet + Soft Rose Mana-Ripple).",
+    );
   };
 
   const flashHomeMsg = useCallback((msg: string) => {
@@ -1038,6 +1117,31 @@ export function App() {
     setHotkeyMsg({ ok: true, text: "Restored safe default hotkeys." });
   };
 
+  // Trigger Frosty Crystalline Border-Sweep (Alabaster Wyrm) or Vine-Bloom Ripple (Arcane) on Mode or AC/Battery toggle!
+  useEffect(() => {
+    if (!config || !tel) return;
+    const activeId = randomPreviewTheme ? randomPreviewTheme.id : config.theme;
+    const key = `${config.performance_mode}|${tel.power_source}`;
+    if (!prevEffectTriggerRef.current) {
+      prevEffectTriggerRef.current = key;
+      return;
+    }
+    if (prevEffectTriggerRef.current !== key) {
+      prevEffectTriggerRef.current = key;
+      if (activeId === "alabaster-wyrm") {
+        setWyrmSweepActive(true);
+        const t = window.setTimeout(() => setWyrmSweepActive(false), 960);
+        return () => window.clearTimeout(t);
+      }
+      if (activeId === "arcane") {
+        setArcaneBloomKey((k) => k + 1);
+        setArcaneBloomActive(true);
+        const t = window.setTimeout(() => setArcaneBloomActive(false), 960);
+        return () => window.clearTimeout(t);
+      }
+    }
+  }, [config?.performance_mode, config?.theme, tel?.power_source, randomPreviewTheme]);
+
   if (!config || !caps || !tel || !activeProfile) {
     return (
       <div className="app-shell" style={{ display: "grid", placeItems: "center" }}>
@@ -1071,17 +1175,30 @@ export function App() {
   const effectiveConfig: SpellbookConfig = randomPreviewTheme
     ? { ...config, theme: randomPreviewTheme.id, custom_themes: effectiveCustomThemes }
     : config;
-  const totalThemeCards = 4 + customThemes.length;
+  const totalThemeCards = 5 + customThemes.length;
   const lore = getThemeLore(effectiveThemeId, effectiveCustomThemes);
+  const maxFanRpm = Math.max(tel.cpu_fan_rpm ?? 0, tel.gpu_fan_rpm ?? 0);
+  const combinedLoadPct = Math.max(cpuPct, gpuPct, tel.cpu_usage_pct, tel.gpu_usage_pct ?? 0);
 
   const startDrag = () => {
     if (isTauri()) void getCurrentWindow().startDragging();
   };
 
   return (
-    <div className="app-shell">
+    <div
+      data-mode={config.performance_mode}
+      className={`app-shell ${wyrmSweepActive ? "wyrm-frost-sweep" : ""} ${arcaneBloomActive ? "arcane-vine-bloom" : ""}`}
+    >
       <ThemeBackdrop theme={effectiveThemeId} customTheme={activeCustomTheme} wallpaperUrl={activeWallpaperUrl} />
-      <WorldParticles theme={effectiveThemeId} customTheme={activeCustomTheme} />
+      {effectiveThemeId === "arcane" && !activeCustomTheme && (
+        <ArcaneVinesOverlay mode={config.performance_mode} fanRpm={maxFanRpm} bloomKey={arcaneBloomKey} />
+      )}
+      <WorldParticles
+        theme={effectiveThemeId}
+        customTheme={activeCustomTheme}
+        performanceMode={config.performance_mode}
+        fanRpm={maxFanRpm}
+      />
       {showIntro && (
         <StartupPortalIntro
           theme={introPreviewTheme ?? config.theme}
@@ -1385,6 +1502,11 @@ export function App() {
                 deviceModel={caps.device_model}
                 biosVersion={caps.bios_version}
                 badge={lore.badge}
+                performanceMode={config.performance_mode}
+                loadPct={combinedLoadPct}
+                fanRpm={maxFanRpm}
+                soundEnabled={config.startup_sound}
+                onBattery={tel.power_source === "battery"}
                 mageMood={
                   config.performance_mode === "turbo" || (tel.cpu_temp_c ?? 0) >= 78
                     ? "overdrive"
@@ -2510,11 +2632,13 @@ export function App() {
               const glassActive =
                 config.theme === "liquid-glass" || config.theme === "liquid-glass-light";
               const arcaneActive = config.theme === "arcane";
+              const wyrmActive = config.theme === "alabaster-wyrm";
 
               const minimalCards: {
                 id: string;
                 name: string;
                 subtitle: string;
+                badge?: string;
                 active: boolean;
                 gradient: string;
                 accent: string;
@@ -2580,13 +2704,33 @@ export function App() {
                 {
                   id: "arcane",
                   name: "Arcane",
-                  subtitle: "Spellbook signature violet",
+                  subtitle:
+                    surfaceAppearance === "system"
+                      ? "Living vines & Mage · Auto Dark/Light"
+                      : previewIsLight
+                        ? "Living vines & Mage · Daylight"
+                        : "Living vines & Mage · Obsidian",
+                  badge: "Living",
                   active: arcaneActive,
-                  gradient: "linear-gradient(135deg, #2D1B46, #110C1D 62%, #1D2948)",
-                  accent: "#C8A4FF",
-                  secondary: "#7BE6EA",
+                  gradient: previewIsLight
+                    ? "linear-gradient(135deg, #FFFFFF 0%, #EFE8FF 58%, #D8F5EC 100%)"
+                    : "linear-gradient(135deg, #2D1B46 0%, #110C1D 60%, #10332C 100%)",
+                  accent: previewIsLight ? "#7C3AED" : "#C8A4FF",
+                  secondary: previewIsLight ? "#0D9488" : "#34D399",
                   emblemPath: "M16,3 L19,13 L29,16 L19,19 L16,29 L13,19 L3,16 L13,13 Z",
-                  onSelect: () => void handleTheme("arcane"),
+                  onSelect: () => void handleTheme("arcane", undefined, surfaceAppearance),
+                },
+                {
+                  id: "alabaster-wyrm",
+                  name: "Alabaster Wyrm",
+                  subtitle: "White Dragon · Frost-Scale Engine",
+                  badge: "Exclusive",
+                  active: wyrmActive,
+                  gradient: "linear-gradient(135deg, #0A1018 0%, #152333 56%, #294A68 88%, #7AD7F066 100%)",
+                  accent: wyrmOverrides.pearlHex,
+                  secondary: wyrmOverrides.cyanHex,
+                  emblemPath: "M16,3 L22,9 L29,7 L25,16 L28,23 L16,29 L4,23 L7,16 L3,7 L10,9 Z",
+                  onSelect: () => void handleTheme("alabaster-wyrm"),
                 },
               ];
 
@@ -2616,8 +2760,8 @@ export function App() {
                         {
                           id: "focus" as HomeLayout,
                           title: "G-Helper Focus",
-                          badge: "Minimal",
-                          desc: "Calm, centered minimal command deck with compact Mage header, symmetric 2×2 hardware grid & clean vitals.",
+                          badge: "Bento Studio",
+                          desc: "Asymmetric tactile Bento deck: tall spotlight monolith with micro-arcs & Control Center switches + sculpted mode cards, live GPU path & luminous sliders.",
                         },
                         {
                           id: "grimoire" as HomeLayout,
@@ -2666,18 +2810,22 @@ export function App() {
                             )}
                             {opt.id === "focus" && (
                               <svg viewBox="0 0 180 64" width="100%" height="100%" aria-hidden="true">
-                                <rect x="8" y="4" width="164" height="16" rx="5" fill="var(--accent)" fillOpacity="0.16" stroke="var(--accent)" strokeWidth="1.2" />
-                                <circle cx="20" cy="12" r="5.5" fill="var(--accent)" fillOpacity="0.55" />
-                                <rect x="30" y="9" width="32" height="3" rx="1.5" fill="var(--text-primary)" opacity="0.8" />
-                                <rect x="30" y="13.5" width="24" height="2" rx="1" fill="var(--text-muted)" opacity="0.6" />
-                                <rect x="96" y="7" width="22" height="10" rx="3" fill="var(--border-strong)" opacity="0.6" />
-                                <rect x="122" y="7" width="22" height="10" rx="3" fill="var(--accent-2)" opacity="0.45" />
-                                <rect x="148" y="7" width="20" height="10" rx="3" fill="var(--border-strong)" opacity="0.6" />
-                                <rect x="8" y="24" width="80" height="14" rx="4" fill="var(--border-strong)" opacity="0.5" />
-                                <rect x="92" y="24" width="80" height="14" rx="4" fill="var(--border-strong)" opacity="0.5" />
-                                <rect x="8" y="41" width="80" height="12" rx="4" fill="var(--border-strong)" opacity="0.42" />
-                                <rect x="92" y="41" width="80" height="12" rx="4" fill="var(--border-strong)" opacity="0.42" />
-                                <rect x="8" y="55" width="164" height="6" rx="2.5" fill="var(--accent)" fillOpacity="0.24" />
+                                {/* Left Tall Monolith */}
+                                <rect x="6" y="4" width="54" height="56" rx="6" fill="var(--accent)" fillOpacity="0.14" stroke="var(--accent)" strokeWidth="1.2" />
+                                <circle cx="33" cy="18" r="9" fill="var(--accent)" fillOpacity="0.32" stroke="var(--accent)" strokeWidth="1.2" />
+                                <circle cx="21" cy="35" r="5" fill="none" stroke="var(--accent)" strokeWidth="1.4" />
+                                <circle cx="45" cy="35" r="5" fill="none" stroke="var(--accent-2)" strokeWidth="1.4" />
+                                <rect x="12" y="44" width="12" height="11" rx="2.5" fill="var(--accent)" fillOpacity="0.45" />
+                                <rect x="27" y="44" width="12" height="11" rx="2.5" fill="var(--border-strong)" opacity="0.5" />
+                                <rect x="42" y="44" width="12" height="11" rx="2.5" fill="var(--accent-2)" fillOpacity="0.4" />
+                                {/* Right Sculpted Bento Command Studio */}
+                                <rect x="65" y="4" width="34" height="17" rx="4" fill="var(--border-strong)" opacity="0.5" />
+                                <rect x="102" y="4" width="34" height="17" rx="4" fill="var(--accent)" fillOpacity="0.34" stroke="var(--accent)" strokeWidth="1" />
+                                <rect x="139" y="4" width="35" height="17" rx="4" fill="var(--border-strong)" opacity="0.5" />
+                                <rect x="65" y="25" width="58" height="16" rx="4" fill="var(--border-strong)" opacity="0.45" />
+                                <rect x="126" y="25" width="48" height="16" rx="4" fill="var(--accent-2)" fillOpacity="0.28" />
+                                <rect x="65" y="44" width="48" height="16" rx="4" fill="var(--border-strong)" opacity="0.4" />
+                                <rect x="116" y="44" width="58" height="16" rx="4" fill="var(--accent)" fillOpacity="0.22" />
                               </svg>
                             )}
                             {opt.id === "grimoire" && (
@@ -2749,7 +2897,7 @@ export function App() {
                       gap: 8,
                     }}
                   >
-                    <span>Minimal Built-in Themes (4)</span>
+                    <span>Built-in Themes (5)</span>
                     <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                       {config.theme === "material" && (
                         <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "var(--text-secondary)" }}>
@@ -2794,7 +2942,7 @@ export function App() {
                     </div>
                   </div>
 
-                  <div className="theme-grid-spacious" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(205px, 1fr))" }}>
+                  <div className="theme-grid-spacious" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(184px, 1fr))" }}>
                     {minimalCards.map((t) => (
                       <button
                         key={t.id}
@@ -2803,12 +2951,35 @@ export function App() {
                         onClick={t.onSelect}
                       >
                         <div className="theme-swatch" style={{ height: 58, background: t.gradient }}>
+                          {t.badge && (
+                            <span
+                              style={{
+                                position: "absolute",
+                                top: 6,
+                                left: 7,
+                                fontSize: 9,
+                                fontWeight: 800,
+                                letterSpacing: "0.06em",
+                                padding: "2px 6px",
+                                borderRadius: 999,
+                                background: t.id === "alabaster-wyrm" ? "rgba(212, 175, 55, 0.25)" : "rgba(0,0,0,0.48)",
+                                border: t.id === "alabaster-wyrm" ? "1px solid rgba(212, 175, 55, 0.72)" : "1px solid rgba(255,255,255,0.22)",
+                                color: t.id === "alabaster-wyrm" ? "#F5DE8A" : "#FFFFFF",
+                                textTransform: "uppercase",
+                              }}
+                            >
+                              {t.badge}
+                            </span>
+                          )}
                           <svg viewBox="0 0 32 32">
                             <path d={t.emblemPath} fill="none" stroke={t.accent} strokeWidth="1.8" />
                           </svg>
                           <div className="theme-dots">
                             <span className="theme-dot" style={{ background: t.accent }} />
                             <span className="theme-dot" style={{ background: t.secondary }} />
+                            {t.id === "alabaster-wyrm" && (
+                              <span className="theme-dot" style={{ background: wyrmOverrides.goldHex }} />
+                            )}
                           </div>
                         </div>
                         <div style={{ fontSize: 13.5, fontWeight: 700 }}>{t.name}</div>
@@ -2816,6 +2987,136 @@ export function App() {
                       </button>
                     ))}
                   </div>
+
+                  {/* ALABASTER WYRM EXCLUSIVE CONTROLS (CLEAN COLOR OVERRIDES, RGB SYNC & REPLAY INTRO) */}
+                  {wyrmActive && !randomPreviewTheme && (
+                    <div
+                      style={{
+                        marginTop: 12,
+                        padding: "11px 13px",
+                        borderRadius: 11,
+                        background: "var(--bg-sunken)",
+                        border: "1px solid color-mix(in srgb, var(--wyrm-gold, #D4AF37) 42%, var(--border-subtle))",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 10,
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 12, fontWeight: 800, color: "var(--accent)", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          <Sparkles size={13} style={{ color: "var(--wyrm-gold, #D4AF37)" }} />
+                          Alabaster Wyrm · Exclusive Controls &amp; Overrides
+                        </span>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className="seg-btn"
+                            style={{ padding: "4px 10px", fontSize: 11 }}
+                            onClick={() => {
+                              setIntroPreviewTheme("alabaster-wyrm");
+                              setShowIntro(true);
+                            }}
+                          >
+                            <PlayCircle size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                            Replay Dragon Intro
+                          </button>
+                          <button
+                            type="button"
+                            className="seg-btn"
+                            style={{ padding: "4px 9px", fontSize: 11 }}
+                            onClick={() => updateWyrmOverrides({ ...DEFAULT_WYRM_OVERRIDES, rgbSyncEnabled: wyrmOverrides.rgbSyncEnabled })}
+                          >
+                            <RotateCcw size={11} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                            Reset Colours
+                          </button>
+                        </div>
+                      </div>
+
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "var(--text-secondary)" }}>
+                            <span>Pearl</span>
+                            <input
+                              type="color"
+                              value={wyrmOverrides.pearlHex}
+                              onChange={(e) => updateWyrmOverrides({ pearlHex: e.target.value.toUpperCase() })}
+                              style={{ width: 26, height: 22, border: "none", background: "transparent", cursor: "pointer" }}
+                            />
+                          </label>
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "var(--text-secondary)" }}>
+                            <span>Glacial Cyan</span>
+                            <input
+                              type="color"
+                              value={wyrmOverrides.cyanHex}
+                              onChange={(e) => updateWyrmOverrides({ cyanHex: e.target.value.toUpperCase() })}
+                              style={{ width: 26, height: 22, border: "none", background: "transparent", cursor: "pointer" }}
+                            />
+                          </label>
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "var(--text-secondary)" }}>
+                            <span>Antique Gold</span>
+                            <input
+                              type="color"
+                              value={wyrmOverrides.goldHex}
+                              onChange={(e) => updateWyrmOverrides({ goldHex: e.target.value.toUpperCase() })}
+                              style={{ width: 26, height: 22, border: "none", background: "transparent", cursor: "pointer" }}
+                            />
+                          </label>
+                        </div>
+
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                          <span style={{ fontSize: 11.5, color: "var(--text-secondary)", fontWeight: 600 }}>
+                            Pearl-White + Cyan Ripple Keyboard RGB
+                          </span>
+                          <button
+                            type="button"
+                            className={`toggle ${wyrmOverrides.rgbSyncEnabled ? "on" : ""}`}
+                            onClick={() => void handleToggleWyrmRgbSync()}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ARCANE LIVING VINES KEYBOARD RGB SYNC */}
+                  {arcaneActive && !randomPreviewTheme && (
+                    <div
+                      style={{
+                        marginTop: 12,
+                        padding: "10px 13px",
+                        borderRadius: 11,
+                        background: "var(--bg-sunken)",
+                        border: "1px solid var(--border-subtle)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 10,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span style={{ fontSize: 11.5, color: "var(--text-secondary)", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <Sparkles size={13} style={{ color: "var(--accent)" }} />
+                        Arcane Keyboard RGB Sync (Deep Violet Base + Mana-Ripple)
+                      </span>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button
+                          type="button"
+                          className="seg-btn"
+                          style={{ padding: "4px 10px", fontSize: 11 }}
+                          onClick={() => void handleApplyArcaneRgb("emerald")}
+                        >
+                          Violet + Emerald
+                        </button>
+                        <button
+                          type="button"
+                          className="seg-btn"
+                          style={{ padding: "4px 10px", fontSize: 11 }}
+                          onClick={() => void handleApplyArcaneRgb("rose")}
+                        >
+                          Violet + Soft Pink
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   <div
                     className="setting-row"
@@ -4128,7 +4429,7 @@ export function App() {
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <span className="status-pill">
-                          Spellbook v{appUpdate?.current_version ?? "1.2.2"}
+                          Spellbook v{appUpdate?.current_version ?? "1.3.0"}
                         </span>
                         <button
                           type="button"

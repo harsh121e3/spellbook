@@ -129,6 +129,11 @@ fn light_mode_label(mode: AuraMode) -> &'static str {
         AuraMode::TempGradient => "Temp Gradient",
         AuraMode::AmbientSync => "Ambient Sync",
         AuraMode::AudioPulse => "Audio Pulse",
+        AuraMode::Aurora => "Aurora Drift",
+        AuraMode::Heartbeat => "Heartbeat",
+        AuraMode::Ember => "Ember Glow",
+        AuraMode::CyberFlicker => "Neon Glitch",
+        AuraMode::TypingHeat => "Typing Heat",
     }
 }
 
@@ -3261,9 +3266,12 @@ pub fn run(start_minimized: bool) {
                     if light.brightness > 0 && !light.accent_sync && light.mode.is_software_driven() {
                         let b = light_backend.clone();
                         let delay_ms = match light.mode {
-                            AuraMode::AudioPulse => 85,
-                            AuraMode::AmbientSync => 100,
-                            AuraMode::KeypressRipple | AuraMode::DualWave => 110,
+                            AuraMode::AudioPulse | AuraMode::CyberFlicker => 85,
+                            AuraMode::AmbientSync | AuraMode::Heartbeat | AuraMode::Ember => 95,
+                            AuraMode::KeypressRipple
+                            | AuraMode::DualWave
+                            | AuraMode::Aurora
+                            | AuraMode::TypingHeat => 110,
                             _ => 1000,
                         };
                         let _ = tauri::async_runtime::spawn_blocking(move || {

@@ -48,6 +48,16 @@ pub enum AuraMode {
     AmbientSync = 33,
     /// Real-time system audio peak pulse between Primary (base) & Secondary (peak)
     AudioPulse = 34,
+    /// Northern-lights tri-harmonic silk drift weaving Primary & Secondary
+    Aurora = 35,
+    /// Rhythmic lub-dub double cardiac pulse from Primary to Secondary
+    Heartbeat = 36,
+    /// Organic dragonfire / hearth ember flicker between Primary & Secondary
+    Ember = 37,
+    /// Cyberpunk neon base with erratic electric Secondary voltage arcs
+    CyberFlicker = 38,
+    /// Live WPM typing velocity heat: ramps Primary → Secondary as typing speed climbs
+    TypingHeat = 39,
 }
 
 impl AuraMode {
@@ -73,7 +83,12 @@ impl AuraMode {
             | AuraMode::DualWave
             | AuraMode::TempGradient
             | AuraMode::AmbientSync
-            | AuraMode::AudioPulse => 0,
+            | AuraMode::AudioPulse
+            | AuraMode::Aurora
+            | AuraMode::Heartbeat
+            | AuraMode::Ember
+            | AuraMode::CyberFlicker
+            | AuraMode::TypingHeat => 0,
         }
     }
 
@@ -85,6 +100,11 @@ impl AuraMode {
                 | AuraMode::TempGradient
                 | AuraMode::AmbientSync
                 | AuraMode::AudioPulse
+                | AuraMode::Aurora
+                | AuraMode::Heartbeat
+                | AuraMode::Ember
+                | AuraMode::CyberFlicker
+                | AuraMode::TypingHeat
                 | AuraMode::Heatmap
                 | AuraMode::GpuMode
                 | AuraMode::Battery

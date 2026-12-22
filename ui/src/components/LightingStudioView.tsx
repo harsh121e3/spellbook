@@ -3,7 +3,6 @@ import {
   ArrowLeftRight,
   BookmarkPlus,
   Dices,
-  Keyboard,
   Palette,
   Plus,
   RotateCcw,
@@ -25,30 +24,54 @@ import type {
 import { KeyboardPreview } from "./KeyboardPreview";
 
 const BRIGHTNESS_LEVELS = [
-  { lvl: 0, label: "Off", bars: 0 },
-  { lvl: 1, label: "Low", bars: 1 },
-  { lvl: 2, label: "Mid", bars: 2 },
-  { lvl: 3, label: "Max", bars: 3 },
+  { lvl: 0, label: "Off" },
+  { lvl: 1, label: "Low" },
+  { lvl: 2, label: "Mid" },
+  { lvl: 3, label: "Max" },
 ] as const;
 
-const LIGHT_MODES: { id: AuraMode; label: string; desc: string }[] = [
-  { id: "static", label: "Static", desc: "Solid primary colour" },
-  { id: "breathe", label: "Breathe", desc: "Smooth pulsing glow" },
-  { id: "colorcycle", label: "Color Cycle", desc: "Spectrum wave transition" },
-  { id: "strobe", label: "Strobe", desc: "Crisp rhythmic flash" },
-  { id: "keypressripple", label: "Keypress Ripple", desc: "Base + Hit colour shockwave on typing" },
-  { id: "dualwave", label: "Dual Wave", desc: "Smooth wave blending Primary & Secondary" },
-  { id: "tempgradient", label: "Temp Gradient", desc: "Cool-to-warm live CPU thermal shift" },
-  { id: "ambientsync", label: "Screen Sync", desc: "Live keyboard colour synced to screen" },
-  { id: "audiopulse", label: "Audio Pulse", desc: "Pulses dynamically with live audio" },
-  { id: "heatmap", label: "CPU Heatmap", desc: "Automatic thermal spectrum" },
-  { id: "gpumode", label: "GPU Mode", desc: "Reflects Eco / Standard / Optimized / Ultimate" },
-  { id: "battery", label: "Battery", desc: "Live charge-level colour gradient" },
+type EffectGroupId = "classic" | "animated" | "reactive";
+
+interface LightModeItem {
+  id: AuraMode | "winaccent";
+  label: string;
+  desc: string;
+  group: EffectGroupId;
+}
+
+const EFFECT_GROUPS: { id: EffectGroupId; title: string; cols: number }[] = [
+  { id: "classic", title: "Classic", cols: 4 },
+  { id: "animated", title: "Animated · Dual Colour", cols: 3 },
+  { id: "reactive", title: "Live & Reactive", cols: 4 },
 ];
 
-const CURATED_GEMS: { name: string; hex: string }[] = [
+const LIGHT_MODES: LightModeItem[] = [
+  // Classic (4)
+  { id: "static", label: "Static", desc: "Solid primary colour", group: "classic" },
+  { id: "breathe", label: "Breathe", desc: "Smooth pulsing glow", group: "classic" },
+  { id: "colorcycle", label: "Color Cycle", desc: "Spectrum wave transition", group: "classic" },
+  { id: "strobe", label: "Strobe", desc: "Crisp rhythmic flash", group: "classic" },
+  // Animated & Dual-Colour (6)
+  { id: "dualwave", label: "Dual Wave", desc: "Smooth wave blending both colours", group: "animated" },
+  { id: "aurora", label: "Aurora Drift", desc: "Northern-lights silk shimmer between colours", group: "animated" },
+  { id: "heartbeat", label: "Heartbeat", desc: "Rhythmic lub-dub double pulse", group: "animated" },
+  { id: "ember", label: "Ember Glow", desc: "Organic flickering hearth & dragonflame", group: "animated" },
+  { id: "cyberflicker", label: "Neon Glitch", desc: "Cyberpunk neon base with electric arcs", group: "animated" },
+  { id: "keypressripple", label: "Key Ripple", desc: "Base + Hit colour shockwave on typing", group: "animated" },
+  // Live & Reactive (8)
+  { id: "typingheat", label: "Typing Heat", desc: "Heats up smoothly the faster you type", group: "reactive" },
+  { id: "audiopulse", label: "Audio Pulse", desc: "Pulses live with system music & game audio", group: "reactive" },
+  { id: "ambientsync", label: "Screen Sync", desc: "Vibrant live colour synced to your display", group: "reactive" },
+  { id: "tempgradient", label: "Temp Shift", desc: "Custom cool-to-hot CPU thermal blend", group: "reactive" },
+  { id: "heatmap", label: "CPU Heat", desc: "Automatic cyan → amber → red thermal map", group: "reactive" },
+  { id: "gpumode", label: "GPU Mode", desc: "Reflects Eco / Standard / Optimized / Ultimate", group: "reactive" },
+  { id: "battery", label: "Battery", desc: "Live charge-level colour gradient", group: "reactive" },
+  { id: "winaccent", label: "Win Accent", desc: "Mirrors your Windows accent colour", group: "reactive" },
+];
+
+const QUICK_DOTS: { name: string; hex: string }[] = [
   { name: "Pure Ice", hex: "#FFFFFF" },
-  { name: "Arctic", hex: "#7DD3FC" },
+  { name: "Glacial Cyan", hex: "#7AD7F0" },
   { name: "Cyber Cyan", hex: "#00F0FF" },
   { name: "Cobalt", hex: "#3B82F6" },
   { name: "Indigo", hex: "#6366F1" },
@@ -57,16 +80,27 @@ const CURATED_GEMS: { name: string; hex: string }[] = [
   { name: "Hot Pink", hex: "#FF2A85" },
   { name: "Crimson", hex: "#FF2E4C" },
   { name: "Ember", hex: "#FF5E3A" },
-  { name: "Amber", hex: "#F59E0B" },
   { name: "Solar Gold", hex: "#FACC15" },
   { name: "Toxic Lime", hex: "#A3E635" },
   { name: "Emerald", hex: "#2EE59D" },
-  { name: "Mint", hex: "#2DD4BF" },
   { name: "Sakura", hex: "#FDA4AF" },
 ];
 
 const SAVED_SLOTS_KEY = "spellbook_custom_rgb_slots_v1";
 const SLOT_COUNT = 7;
+
+/** Supports both single hex ("#00F0FF") and dual-colour pair ("#E8F4FF|#7AD7F0") */
+function parseSlotValue(raw: string | null): { c1: string; c2: string | null } | null {
+  if (!raw) return null;
+  const parts = raw.split("|").map((p) => p.trim().toUpperCase());
+  if (parts.length === 2 && /^#[0-9A-F]{6}$/.test(parts[0]) && /^#[0-9A-F]{6}$/.test(parts[1])) {
+    return { c1: parts[0], c2: parts[1] };
+  }
+  if (/^#[0-9A-F]{6}$/.test(parts[0])) {
+    return { c1: parts[0], c2: null };
+  }
+  return null;
+}
 
 function loadSavedSlots(): (string | null)[] {
   try {
@@ -76,7 +110,7 @@ function loadSavedSlots(): (string | null)[] {
     if (Array.isArray(parsed)) {
       return Array.from({ length: SLOT_COUNT }, (_, i) => {
         const v = parsed[i];
-        return typeof v === "string" && /^#[0-9A-F]{6}$/i.test(v) ? v.toUpperCase() : null;
+        return typeof v === "string" && parseSlotValue(v) ? v.toUpperCase() : null;
       });
     }
   } catch {
@@ -172,7 +206,15 @@ export function LightingStudioView({
   const mode = config.aura.mode;
   const isDualColor =
     !isAccentSync &&
-    (mode === "keypressripple" || mode === "dualwave" || mode === "tempgradient" || mode === "audiopulse");
+    (mode === "keypressripple" ||
+      mode === "dualwave" ||
+      mode === "aurora" ||
+      mode === "heartbeat" ||
+      mode === "ember" ||
+      mode === "cyberflicker" ||
+      mode === "typingheat" ||
+      mode === "tempgradient" ||
+      mode === "audiopulse");
   const isAutoDriven =
     !isAccentSync && (mode === "heatmap" || mode === "gpumode" || mode === "battery" || mode === "ambientsync" || mode === "colorcycle");
   const hasSpeed =
@@ -182,12 +224,19 @@ export function LightingStudioView({
       mode === "strobe" ||
       mode === "keypressripple" ||
       mode === "dualwave" ||
+      mode === "aurora" ||
+      mode === "heartbeat" ||
+      mode === "ember" ||
+      mode === "cyberflicker" ||
+      mode === "typingheat" ||
       mode === "ambientsync" ||
       mode === "audiopulse");
 
   const [activeChannel, setActiveChannel] = useState<1 | 2>(1);
   const effectiveChannel: 1 | 2 = isDualColor ? activeChannel : 1;
-  const currentHex = (effectiveChannel === 1 ? config.aura.color1_hex : config.aura.color2_hex).toUpperCase();
+  const color1 = config.aura.color1_hex.toUpperCase();
+  const color2 = config.aura.color2_hex.toUpperCase();
+  const currentHex = effectiveChannel === 1 ? color1 : color2;
 
   const [hexDraft, setHexDraft] = useState(currentHex);
   const [savedSlots, setSavedSlots] = useState<(string | null)[]>(() => loadSavedSlots());
@@ -199,7 +248,6 @@ export function LightingStudioView({
 
   const [r, g, b] = useMemo(() => hexToRgb(currentHex), [currentHex]);
   const [hue, sat, val] = useMemo(() => rgbToHsv(r, g, b), [r, g, b]);
-  // Preserve hue even when saturation/value hits 0 so dragging white/black doesn't snap hue to red
   const lastHueRef = useRef(hue);
   if (sat > 0.02 && val > 0.02) {
     lastHueRef.current = hue;
@@ -235,6 +283,18 @@ export function LightingStudioView({
       ...(config.aura.brightness === 0 ? { brightness: 2 } : {}),
     };
     commitAura(patch, immediate);
+  };
+
+  const applyColorPair = (c1: string, c2: string) => {
+    commitAura(
+      {
+        accent_sync: false,
+        color1_hex: c1.toUpperCase(),
+        color2_hex: c2.toUpperCase(),
+        ...(config.aura.brightness === 0 ? { brightness: 2 } : {}),
+      },
+      true,
+    );
   };
 
   const updateSvFromPointer = (clientX: number, clientY: number) => {
@@ -274,9 +334,9 @@ export function LightingStudioView({
 
   const handleRandomColor = () => {
     const h1 = Math.floor(Math.random() * 360);
-    const h2 = (h1 + 45 + Math.floor(Math.random() * 140)) % 360;
-    const c1 = hsvToHex(h1, 0.72 + Math.random() * 0.28, 0.88 + Math.random() * 0.12);
-    const c2 = hsvToHex(h2, 0.76 + Math.random() * 0.24, 0.9 + Math.random() * 0.1);
+    const h2 = (h1 + 55 + Math.floor(Math.random() * 130)) % 360;
+    const c1 = hsvToHex(h1, 0.74 + Math.random() * 0.26, 0.9 + Math.random() * 0.1);
+    const c2 = hsvToHex(h2, 0.78 + Math.random() * 0.22, 0.9 + Math.random() * 0.1);
     lastHueRef.current = h1;
     commitAura(
       {
@@ -288,11 +348,23 @@ export function LightingStudioView({
       },
       true,
     );
-    setSlotFeedback(`Rolled ${c1}${isDualColor ? ` → ${c2}` : ""}`);
+    setSlotFeedback(isDualColor ? `Rolled ${c1} + ${c2}` : `Rolled ${c1}`);
   };
 
   const handleRandomVibe = () => {
-    const modes: AuraMode[] = ["static", "breathe", "keypressripple", "dualwave", "colorcycle", "audiopulse", "tempgradient"];
+    const modes: AuraMode[] = [
+      "static",
+      "breathe",
+      "keypressripple",
+      "dualwave",
+      "aurora",
+      "heartbeat",
+      "ember",
+      "cyberflicker",
+      "typingheat",
+      "colorcycle",
+      "audiopulse",
+    ];
     const speeds: AuraSpeed[] = ["slow", "normal", "fast"];
     const pickedMode = modes[Math.floor(Math.random() * modes.length)];
     const h1 = Math.floor(Math.random() * 360);
@@ -311,21 +383,21 @@ export function LightingStudioView({
       true,
     );
     const label = LIGHT_MODES.find((m) => m.id === pickedMode)?.label ?? pickedMode;
-    setSlotFeedback(`Random Vibe: ${label} (${c1})`);
+    setSlotFeedback(`Random Vibe: ${label}`);
   };
 
-  const saveColorToSlot = (index: number) => {
+  const saveCurrentToSlot = (index: number) => {
     const next = [...savedSlots];
-    next[index] = currentHex;
+    const encoded = isDualColor ? `${color1}|${color2}` : currentHex;
+    next[index] = encoded;
     setSavedSlots(next);
     saveSlotsToStorage(next);
-    setSlotFeedback(`Saved ${currentHex} to Slot ${index + 1}`);
+    setSlotFeedback(isDualColor ? `Saved pair to Slot ${index + 1}` : `Saved ${currentHex} to Slot ${index + 1}`);
   };
 
   const saveToFirstEmptySlot = () => {
     const emptyIdx = savedSlots.findIndex((s) => !s);
-    const target = emptyIdx >= 0 ? emptyIdx : 0;
-    saveColorToSlot(target);
+    saveCurrentToSlot(emptyIdx >= 0 ? emptyIdx : 0);
   };
 
   const clearSlot = (index: number) => {
@@ -337,71 +409,73 @@ export function LightingStudioView({
   };
 
   const activeThemeObj = THEMES.find((t) => t.id === config.theme);
-  const vibes: { name: string; c1: string; c2: string; mode: AuraMode; speed?: AuraSpeed }[] = [
+  const vibes: { name: string; c1: string; c2: string; mode: AuraMode }[] = [
     {
       name: "Match Theme",
       c1: activeCustomTheme?.accent ?? activeThemeObj?.accent ?? "#6EA8FF",
       c2: activeCustomTheme?.secondary ?? activeThemeObj?.secondary ?? "#5EEAD4",
       mode: "dualwave",
     },
-    { name: "Zoro Emerald", c1: "#2EE59D", c2: "#059669", mode: "keypressripple" },
-    { name: "Black Clover", c1: "#FF2E4C", c2: "#18181B", mode: "breathe" },
-    { name: "Arc Cyan", c1: "#00D8FF", c2: "#FACC15", mode: "breathe" },
-    { name: "Cyber Neon", c1: "#00F0FF", c2: "#FF2A85", mode: "dualwave" },
-    { name: "Crimson Ripple", c1: "#FFFFFF", c2: "#FF2E4C", mode: "keypressripple" },
-    { name: "Arcane Violet", c1: "#C892FF", c2: "#5AE6F0", mode: "dualwave" },
-    { name: "Sakura Dusk", c1: "#FDA4AF", c2: "#C084FC", mode: "dualwave" },
-    { name: "Solar Gold", c1: "#FACC15", c2: "#F97316", mode: "breathe" },
+    { name: "Alabaster Wyrm", c1: "#E8F4FF", c2: "#7AD7F0", mode: "aurora" },
+    { name: "Arcane Emerald", c1: "#7C3AED", c2: "#34D399", mode: "keypressripple" },
+    { name: "Arcane Rose", c1: "#7C3AED", c2: "#F472B6", mode: "dualwave" },
+    { name: "Dragon Ember", c1: "#7F1D1D", c2: "#FF6B1A", mode: "ember" },
+    { name: "Cyber Glitch", c1: "#00F0FF", c2: "#FF2A85", mode: "cyberflicker" },
+    { name: "Crimson Pulse", c1: "#2A0A14", c2: "#FF2E4C", mode: "heartbeat" },
+    { name: "Velocity WPM", c1: "#1D4ED8", c2: "#00F0FF", mode: "typingheat" },
     { name: "Pure Ice", c1: "#FFFFFF", c2: "#7DD3FC", mode: "static" },
-    { name: "Toxic Acid", c1: "#A3E635", c2: "#06B6D4", mode: "keypressripple" },
-    { name: "Sunset Ember", c1: "#FF5E3A", c2: "#FFCC00", mode: "dualwave" },
-    { name: "Deep Ocean", c1: "#2563EB", c2: "#00F0FF", mode: "dualwave" },
-    { name: "Rainbow Wave", c1: "#FF2E4C", c2: "#00F0FF", mode: "colorcycle" },
+    { name: "Screen Sync", c1: "#00F0FF", c2: "#C892FF", mode: "ambientsync" },
+    { name: "Rainbow", c1: "#FF2E4C", c2: "#00F0FF", mode: "colorcycle" },
   ];
 
   const dualLabels: Record<string, [string, string]> = {
     keypressripple: ["Base", "Hit Ripple"],
     dualwave: ["Primary", "Secondary"],
-    tempgradient: ["Cool (≤40°C)", "Hot (≥88°C)"],
-    audiopulse: ["Base", "Audio Beat"],
+    aurora: ["Horizon", "Aurora Crest"],
+    heartbeat: ["Rest Glow", "Pulse Peak"],
+    ember: ["Deep Coal", "Flame"],
+    cyberflicker: ["Neon Base", "Voltage Arc"],
+    typingheat: ["Calm", "Max WPM"],
+    tempgradient: ["Cool", "Hot"],
+    audiopulse: ["Base", "Beat"],
   };
   const [c1Label, c2Label] = dualLabels[mode] ?? ["Primary", "Secondary"];
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 13 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 11 }}>
+      {/* CLEAN COMPACT PAGE HEADER */}
       <div className="page-header" style={{ marginBottom: 0 }}>
         <div>
           <h1 className="page-title">Keyboard Light</h1>
-          <div className="page-subtitle">
-            Interactive RGB deck, custom colour studio, 7 saved slots, and hardware backlight control.
-          </div>
+          <div className="page-subtitle">Live interactive RGB preview, paired colours &amp; hardware lighting.</div>
         </div>
-        <div style={{ display: "flex", gap: 7, flexWrap: "wrap", alignItems: "center" }}>
+        <div style={{ display: "flex", gap: 7, alignItems: "center", flexWrap: "wrap" }}>
           <button
             type="button"
             className="seg-btn"
-            style={{ padding: "5px 11px", fontSize: 11.5, display: "inline-flex", alignItems: "center", gap: 5 }}
+            style={{ padding: "5px 10px", fontSize: 11.5, display: "inline-flex", alignItems: "center", gap: 5 }}
             onClick={handleRandomColor}
+            title={isDualColor ? "Roll a matching random colour pair" : "Roll a random colour"}
           >
             <Dices size={13} style={{ color: "var(--accent)" }} />
-            Random Colour
+            {isDualColor ? "Random Pair" : "Random Colour"}
           </button>
           <button
             type="button"
             className="seg-btn active"
-            style={{ padding: "5px 11px", fontSize: 11.5, display: "inline-flex", alignItems: "center", gap: 5 }}
+            style={{ padding: "5px 10px", fontSize: 11.5, display: "inline-flex", alignItems: "center", gap: 5 }}
             onClick={handleRandomVibe}
           >
             <Sparkles size={12} />
             Random Vibe
           </button>
           <span className="status-pill accent">
-            {caps.acpi_connected ? "TUF ATKACPI Ready" : caps.aura_hid_present ? "ASUS USB Ready" : "Preview Mode"}
+            {caps.acpi_connected ? "TUF Ready" : caps.aura_hid_present ? "ASUS USB" : "Preview"}
           </span>
         </div>
       </div>
 
-      {/* ULTRA-DYNAMIC INTERACTIVE KEYBOARD DECK */}
+      {/* HERO INTERACTIVE KEYBOARD WITH INTEGRATED HALO / NUMPAD / ISO / WAVE / TRAIL */}
       <KeyboardPreview
         aura={config.aura}
         cpuTempC={tel.cpu_temp_c}
@@ -410,175 +484,253 @@ export function LightingStudioView({
         liveLightHex={tel.live_light_hex}
         audioPeakPct={tel.audio_peak_pct}
         windowsAccentHex={caps.windows_accent_hex}
+        onToggleOption={(field) => commitAura({ [field]: !config.aura[field] }, true)}
       />
 
-      {/* QUICK RGB VIBES BAR (14 CURATED PRESETS) */}
-      <div className="card" style={{ padding: "10px 14px" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 8, flexWrap: "wrap" }}>
-          <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--text-secondary)", display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <Palette size={13} style={{ color: "var(--accent)" }} /> Quick RGB Vibes ({vibes.length})
-          </span>
-          {slotFeedback && <span style={{ fontSize: 11, fontWeight: 700, color: "var(--accent)" }}>{slotFeedback}</span>}
-        </div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {vibes.map((v) => (
-            <button
-              key={v.name}
-              type="button"
-              className="rgb-vibe-chip"
-              onClick={() =>
-                commitAura(
-                  {
-                    accent_sync: false,
-                    mode: v.mode,
-                    color1_hex: v.c1,
-                    color2_hex: v.c2,
-                    brightness: config.aura.brightness === 0 ? 2 : config.aura.brightness,
-                  },
-                  true,
-                )
-              }
-            >
-              <span
-                style={{
-                  width: 15,
-                  height: 8,
-                  borderRadius: 99,
-                  background:
-                    v.mode === "colorcycle"
-                      ? "linear-gradient(90deg, #FF2E4C, #FACC15, #2EE59D, #00E5FF, #C892FF)"
-                      : `linear-gradient(90deg, ${v.c1}, ${v.c2})`,
-                  border: "1px solid rgba(255,255,255,0.28)",
-                }}
-              />
-              {v.name}
-            </button>
-          ))}
-        </div>
+      {/* SINGLE-LINE QUICK VIBES RAIL (NO MULTI-ROW CLUTTER) */}
+      <div className="rgb-vibes-rail">
+        <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-muted)", whiteSpace: "nowrap", marginRight: 2 }}>
+          Presets
+        </span>
+        {vibes.map((v) => (
+          <button
+            key={v.name}
+            type="button"
+            className="rgb-vibe-chip"
+            style={{ flexShrink: 0 }}
+            onClick={() =>
+              commitAura(
+                {
+                  accent_sync: false,
+                  mode: v.mode,
+                  color1_hex: v.c1,
+                  color2_hex: v.c2,
+                  brightness: config.aura.brightness === 0 ? 2 : config.aura.brightness,
+                },
+                true,
+              )
+            }
+          >
+            <span
+              style={{
+                width: 14,
+                height: 8,
+                borderRadius: 99,
+                background:
+                  v.mode === "colorcycle"
+                    ? "linear-gradient(90deg, #FF2E4C, #FACC15, #2EE59D, #00E5FF, #C892FF)"
+                    : `linear-gradient(90deg, ${v.c1}, ${v.c2})`,
+                border: "1px solid rgba(255,255,255,0.28)",
+              }}
+            />
+            {v.name}
+          </button>
+        ))}
       </div>
 
-      {/* MAIN 2-COLUMN BALANCED STUDIO: LEFT EFFECTS & BRIGHTNESS / RIGHT CUSTOM COLOUR STUDIO & SLOTS */}
+      {/* BALANCED 2-CARD WORKSPACE (EFFECT & POWER | COLOUR STUDIO) */}
       <div className="grid-2" style={{ marginBottom: 0, alignItems: "stretch" }}>
-        {/* LEFT COLUMN: LIGHT EFFECTS + VISUAL BRIGHTNESS + LIVE METERS + LAYOUT */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 13 }}>
-          <div className="card">
-            <div className="card-title" style={{ justifyContent: "space-between" }}>
+        {/* LEFT CARD: UNIFIED EFFECT + BRIGHTNESS + SPEED + POWER STATES */}
+        <div className="card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 12 }}>
+          <div>
+            <div className="card-title" style={{ justifyContent: "space-between", marginBottom: 10 }}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                <Sparkles size={15} style={{ color: "var(--accent)" }} /> Light Effect
+                <Sparkles size={15} style={{ color: "var(--accent)" }} /> Effect &amp; Hardware
               </span>
               <span className="status-pill" style={{ fontSize: 10.5 }}>
                 {isAccentSync ? "Windows Accent" : LIGHT_MODES.find((m) => m.id === mode)?.label ?? mode}
               </span>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(124px, 1fr))", gap: 6, marginBottom: 14 }}>
-              {LIGHT_MODES.map((m) => {
-                const active = !isAccentSync && mode === m.id;
+            <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+              {EFFECT_GROUPS.map((grp) => {
+                const items = LIGHT_MODES.filter((m) => m.group === grp.id);
                 const dotGrad: Record<string, string> = {
-                  static: config.aura.color1_hex,
-                  breathe: `linear-gradient(90deg, ${config.aura.color1_hex}, #1E293B)`,
+                  static: color1,
+                  breathe: `linear-gradient(90deg, ${color1}, #1E293B)`,
                   colorcycle: "linear-gradient(90deg, #FF2E4C, #FACC15, #2EE59D, #00E5FF, #C892FF)",
-                  strobe: `linear-gradient(90deg, ${config.aura.color1_hex}, #FFFFFF)`,
-                  keypressripple: `linear-gradient(90deg, ${config.aura.color1_hex}, ${config.aura.color2_hex})`,
-                  dualwave: `linear-gradient(90deg, ${config.aura.color1_hex}, ${config.aura.color2_hex})`,
+                  strobe: `linear-gradient(90deg, ${color1}, #FFFFFF)`,
+                  keypressripple: `linear-gradient(90deg, ${color1}, ${color2})`,
+                  dualwave: `linear-gradient(90deg, ${color1}, ${color2})`,
+                  aurora: `linear-gradient(90deg, ${color1}, #7AEBE0, ${color2})`,
+                  heartbeat: `linear-gradient(90deg, ${color1}, ${color2})`,
+                  ember: `linear-gradient(90deg, ${color1}, #FF6B1A, ${color2})`,
+                  cyberflicker: `linear-gradient(90deg, ${color1}, ${color2})`,
+                  typingheat: `linear-gradient(90deg, ${color1}, ${color2})`,
                   tempgradient: "linear-gradient(90deg, #00E5FF, #FACC15, #FF2E4C)",
                   ambientsync: tel.live_light_hex ?? "linear-gradient(90deg, #38BDF8, #C084FC)",
-                  audiopulse: `linear-gradient(90deg, ${config.aura.color1_hex}, ${config.aura.color2_hex})`,
+                  audiopulse: `linear-gradient(90deg, ${color1}, ${color2})`,
                   heatmap: "linear-gradient(90deg, #00E5FF, #FFB830, #FF2A44)",
                   gpumode: "linear-gradient(90deg, #2EE59D, #B284FF, #FF2E4C)",
                   battery: "linear-gradient(90deg, #FF2A44, #FFB830, #2EE59D)",
+                  winaccent: caps.windows_accent_hex,
                 };
                 return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className={`seg-btn ${active ? "active" : ""}`}
-                    style={{ padding: "7px 9px", fontSize: 11.5, display: "flex", alignItems: "center", gap: 7, textAlign: "left" }}
-                    title={m.desc}
-                    onClick={() => commitAura({ accent_sync: false, mode: m.id }, true)}
-                  >
-                    <span
+                  <div key={grp.id}>
+                    <div
                       style={{
-                        width: 9,
-                        height: 9,
-                        borderRadius: 99,
-                        flexShrink: 0,
-                        background: dotGrad[m.id] ?? "var(--accent)",
-                        boxShadow: active ? "0 0 8px var(--accent)" : "none",
+                        fontSize: 9.5,
+                        fontWeight: 800,
+                        letterSpacing: "0.08em",
+                        textTransform: "uppercase",
+                        color: "var(--text-muted)",
+                        marginBottom: 5,
                       }}
-                    />
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.label}</span>
-                  </button>
+                    >
+                      {grp.title}
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: `repeat(${grp.cols}, minmax(0, 1fr))`, gap: 5 }}>
+                      {items.map((m) => {
+                        const isWin = m.id === "winaccent";
+                        const active = isWin ? isAccentSync : !isAccentSync && mode === m.id;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            className={`seg-btn ${active ? "active" : ""}`}
+                            style={{ padding: "6px 7px", fontSize: 11, display: "flex", alignItems: "center", gap: 6, textAlign: "left" }}
+                            title={m.desc}
+                            onClick={() =>
+                              isWin
+                                ? commitAura({ accent_sync: true, mode: "static" }, true)
+                                : commitAura({ accent_sync: false, mode: m.id as AuraMode }, true)
+                            }
+                          >
+                            <span
+                              style={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: 99,
+                                flexShrink: 0,
+                                background: dotGrad[m.id] ?? "var(--accent)",
+                                boxShadow: active ? "0 0 8px var(--accent)" : "none",
+                              }}
+                            />
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 );
               })}
-              <button
-                type="button"
-                className={`seg-btn ${isAccentSync ? "active" : ""}`}
-                style={{ padding: "7px 9px", fontSize: 11.5, display: "flex", alignItems: "center", gap: 7, textAlign: "left" }}
-                onClick={() => commitAura({ accent_sync: true, mode: "static" }, true)}
+            </div>
+          </div>
+
+          {/* LIVE REACTIVE METER (ONLY WHEN ACTIVE) */}
+          {!isAccentSync && mode === "audiopulse" && (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "7px 10px", borderRadius: 9, background: "var(--bg-sunken)", border: "1px solid var(--border-subtle)" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "var(--text-secondary)" }}>
+                <Volume2 size={13} style={{ color: "var(--accent)" }} /> Audio Peak {tel.audio_peak_pct}%
+              </span>
+              <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 18 }}>
+                {[0.45, 0.72, 0.95, 1.0, 0.85, 0.65, 0.45].map((scale, idx) => (
+                  <span
+                    key={idx}
+                    style={{
+                      width: 5,
+                      height: Math.max(4, Math.round((tel.audio_peak_pct / 100) * 18 * scale)),
+                      borderRadius: 99,
+                      background: `linear-gradient(180deg, ${color2}, ${color1})`,
+                      transition: "height 0.08s linear",
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {!isAccentSync && (mode === "tempgradient" || mode === "heatmap") && (
+            <div style={{ padding: "7px 10px", borderRadius: 9, background: "var(--bg-sunken)", border: "1px solid var(--border-subtle)" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "var(--text-muted)", marginBottom: 4 }}>
+                <span>40°C</span>
+                <span style={{ color: "var(--accent)", fontWeight: 700 }}>
+                  CPU {tel.cpu_temp_c != null ? `${Math.round(tel.cpu_temp_c)}°C` : "—"}
+                </span>
+                <span>88°C</span>
+              </div>
+              <div
+                style={{
+                  position: "relative",
+                  height: 7,
+                  borderRadius: 99,
+                  background:
+                    mode === "tempgradient"
+                      ? `linear-gradient(90deg, ${color1}, ${color2})`
+                      : "linear-gradient(90deg, #00E5FF, #FFB830, #FF2A44)",
+                }}
               >
-                <span style={{ width: 9, height: 9, borderRadius: 99, flexShrink: 0, background: caps.windows_accent_hex }} />
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Win Accent</span>
-              </button>
-            </div>
-
-            {/* Visual LED Brightness Tiles */}
-            <div style={{ marginBottom: hasSpeed ? 12 : 0 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, fontWeight: 700, marginBottom: 6 }}>
-                <span>Backlight Brightness</span>
-                <span style={{ color: "var(--text-muted)", fontWeight: 500 }}>Synced with Fn+↑ / Fn+↓</span>
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 7 }}>
-                {BRIGHTNESS_LEVELS.map((bItem) => {
-                  const active = config.aura.brightness === bItem.lvl;
-                  return (
-                    <button
-                      key={bItem.lvl}
-                      type="button"
-                      className={`rgb-bright-tile ${active ? "active" : ""}`}
-                      onClick={() => commitAura({ brightness: bItem.lvl }, true)}
-                    >
-                      <div style={{ display: "flex", gap: 3, alignItems: "flex-end", height: 11 }}>
-                        {[1, 2, 3].map((pip) => (
-                          <span
-                            key={pip}
-                            style={{
-                              width: 7,
-                              height: 4 + pip * 2,
-                              borderRadius: 2,
-                              background: pip <= bItem.bars ? (active ? "var(--accent)" : "var(--text-secondary)") : "rgba(255,255,255,0.12)",
-                              boxShadow: pip <= bItem.bars && active ? "0 0 8px var(--accent)" : "none",
-                            }}
-                          />
-                        ))}
-                      </div>
-                      <span style={{ fontSize: 11.5, fontWeight: 700 }}>{bItem.label}</span>
-                    </button>
-                  );
-                })}
+                <span
+                  style={{
+                    position: "absolute",
+                    top: -3,
+                    left: `${clamp((((tel.cpu_temp_c ?? 50) - 40) / 48) * 100, 2, 98)}%`,
+                    width: 4,
+                    height: 13,
+                    borderRadius: 99,
+                    background: "#FFFFFF",
+                    transform: "translateX(-50%)",
+                    transition: "left 0.35s ease",
+                  }}
+                />
               </div>
             </div>
+          )}
 
-            {/* Animation Speed */}
+          {(isAccentSync || mode === "ambientsync") && (
+            <div style={{ padding: "7px 10px", borderRadius: 9, background: "var(--bg-sunken)", border: "1px solid var(--border-subtle)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <span style={{ fontSize: 11.5, color: "var(--text-secondary)" }}>
+                {isAccentSync ? "Windows Accent Sync" : "Live Screen Colour"}
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontFamily: "monospace", fontSize: 11.5, fontWeight: 700, color: "var(--accent)" }}>
+                <span
+                  style={{
+                    width: 14,
+                    height: 14,
+                    borderRadius: 4,
+                    background: isAccentSync ? caps.windows_accent_hex : (tel.live_light_hex ?? color1),
+                    border: "1px solid rgba(255,255,255,0.3)",
+                  }}
+                />
+                {isAccentSync ? caps.windows_accent_hex : (tel.live_light_hex ?? "Sampling…")}
+              </span>
+            </div>
+          )}
+
+          {/* COMPACT HARDWARE CONTROLS FOOTER: BRIGHTNESS + SPEED + POWER STATES */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 9, borderTop: "1px solid var(--border-subtle)", paddingTop: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 700 }}>Brightness</div>
+                <div style={{ fontSize: 10.5, color: "var(--text-muted)" }}>Synced with Fn+↑ / Fn+↓</div>
+              </div>
+              <div className="seg-group">
+                {BRIGHTNESS_LEVELS.map((bItem) => (
+                  <button
+                    key={bItem.lvl}
+                    type="button"
+                    className={`seg-btn ${config.aura.brightness === bItem.lvl ? "active" : ""}`}
+                    style={{ padding: "5px 11px", fontSize: 11.5 }}
+                    onClick={() => commitAura({ brightness: bItem.lvl }, true)}
+                  >
+                    {bItem.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {hasSpeed && (
-              <div className="setting-row" style={{ paddingBottom: 4 }}>
-                <div>
-                  <div className="setting-label">
-                    {mode === "keypressripple"
-                      ? "Ripple Decay Speed"
-                      : mode === "ambientsync"
-                        ? "Colour Smoothing"
-                        : mode === "audiopulse"
-                          ? "Beat Decay Speed"
-                          : "Animation Tempo"}
-                  </div>
-                </div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                <span style={{ fontSize: 12, fontWeight: 700 }}>
+                  {mode === "keypressripple" ? "Ripple Speed" : mode === "ambientsync" ? "Smoothing" : "Speed"}
+                </span>
                 <div className="seg-group">
                   {(["slow", "normal", "fast"] as AuraSpeed[]).map((spd) => (
                     <button
                       key={spd}
                       type="button"
                       className={`seg-btn ${config.aura.speed === spd ? "active" : ""}`}
+                      style={{ padding: "4px 11px", fontSize: 11.5 }}
                       onClick={() => commitAura({ speed: spd }, true)}
                     >
                       {spd[0].toUpperCase() + spd.slice(1)}
@@ -588,135 +740,8 @@ export function LightingStudioView({
               </div>
             )}
 
-            {/* Live Reactive Mode Meters */}
-            {!isAccentSync && mode === "audiopulse" && (
-              <div className="setting-row" style={{ marginTop: 6, borderBottom: "none", paddingBottom: 0 }}>
-                <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-secondary)" }}>
-                  <Volume2 size={14} style={{ color: "var(--accent)" }} /> Live Audio Peak ({tel.audio_peak_pct}%)
-                </div>
-                <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 22 }}>
-                  {[0.45, 0.72, 0.95, 1.0, 0.88, 0.78, 0.62, 0.4].map((scale, idx) => (
-                    <span
-                      key={idx}
-                      style={{
-                        width: 6,
-                        height: Math.max(4, Math.round((tel.audio_peak_pct / 100) * 22 * scale)),
-                        borderRadius: 99,
-                        background: `linear-gradient(180deg, ${config.aura.color2_hex}, ${config.aura.color1_hex})`,
-                        transition: "height 0.08s linear",
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {!isAccentSync && (mode === "tempgradient" || mode === "heatmap") && (
-              <div style={{ marginTop: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "var(--text-muted)", marginBottom: 4 }}>
-                  <span>Cool (≤40°C)</span>
-                  <span style={{ color: "var(--accent)", fontWeight: 700 }}>
-                    CPU {tel.cpu_temp_c != null ? `${Math.round(tel.cpu_temp_c)}°C` : "—"}
-                  </span>
-                  <span>Hot (≥88°C)</span>
-                </div>
-                <div
-                  style={{
-                    position: "relative",
-                    height: 8,
-                    borderRadius: 99,
-                    background:
-                      mode === "tempgradient"
-                        ? `linear-gradient(90deg, ${config.aura.color1_hex}, ${config.aura.color2_hex})`
-                        : "linear-gradient(90deg, #00E5FF, #FFB830, #FF2A44)",
-                  }}
-                >
-                  <span
-                    style={{
-                      position: "absolute",
-                      top: -3,
-                      left: `${clamp((((tel.cpu_temp_c ?? 50) - 40) / 48) * 100, 2, 98)}%`,
-                      width: 4,
-                      height: 14,
-                      borderRadius: 99,
-                      background: "#FFFFFF",
-                      boxShadow: "0 0 8px rgba(0,0,0,0.9)",
-                      transform: "translateX(-50%)",
-                      transition: "left 0.35s ease",
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-
-            {(isAccentSync || mode === "ambientsync") && (
-              <div style={{ marginTop: 10, padding: "8px 10px", borderRadius: 10, background: "var(--bg-sunken)", border: "1px solid var(--border-subtle)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                <span style={{ fontSize: 11.5, color: "var(--text-secondary)" }}>
-                  {isAccentSync ? "Synced to Windows Accent Colour" : "Live Screen Sampled Colour"}
-                </span>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontFamily: "monospace", fontSize: 11.5, color: "var(--accent)", fontWeight: 700 }}>
-                  <span
-                    style={{
-                      width: 18,
-                      height: 18,
-                      borderRadius: 5,
-                      background: isAccentSync ? caps.windows_accent_hex : (tel.live_light_hex ?? config.aura.color1_hex),
-                      border: "1px solid rgba(255,255,255,0.3)",
-                    }}
-                  />
-                  {isAccentSync ? caps.windows_accent_hex : (tel.live_light_hex ?? "Sampling…")}
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* KEYBOARD LAYOUT & POWER STATES CARD */}
-          <div className="card" style={{ flex: 1 }}>
-            <div className="card-title">
-              <Keyboard size={15} style={{ color: "var(--accent-2)" }} /> Keyboard Layout &amp; Power States
-            </div>
-
-            <div className="setting-row" style={{ paddingTop: 2 }}>
-              <div>
-                <div className="setting-label">Light Around Keycaps</div>
-                <div className="setting-desc">Outer keycap halo glow &amp; crystal WASD caps</div>
-              </div>
-              <button
-                type="button"
-                className={`toggle ${config.aura.keycap_glow ? "on" : ""}`}
-                onClick={() => commitAura({ keycap_glow: !config.aura.keycap_glow }, true)}
-              />
-            </div>
-
-            <div className="setting-row">
-              <div>
-                <div className="setting-label">Full-Size NumPad Preview</div>
-                <div className="setting-desc">Show right numeric keypad matching TUF A16 chassis</div>
-              </div>
-              <button
-                type="button"
-                className={`toggle ${config.aura.keyboard_numpad ? "on" : ""}`}
-                onClick={() => commitAura({ keyboard_numpad: !config.aura.keyboard_numpad }, true)}
-              />
-            </div>
-
-            <div className="setting-row">
-              <div>
-                <div className="setting-label">ISO Enter Key Layout</div>
-                <div className="setting-desc">Switch between ANSI (US) and ISO (EU) preview</div>
-              </div>
-              <button
-                type="button"
-                className={`toggle ${config.aura.keyboard_iso ? "on" : ""}`}
-                onClick={() => commitAura({ keyboard_iso: !config.aura.keyboard_iso }, true)}
-              />
-            </div>
-
-            <div className="setting-row" style={{ borderBottom: "none", paddingBottom: 0 }}>
-              <div>
-                <div className="setting-label">Active Power States</div>
-                <div className="setting-desc">When hardware keyboard lighting stays illuminated</div>
-              </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+              <span style={{ fontSize: 12, fontWeight: 700 }}>Power States</span>
               <div className="seg-group">
                 {(
                   [
@@ -729,6 +754,7 @@ export function LightingStudioView({
                     key={field}
                     type="button"
                     className={`seg-btn ${config.aura[field] ? "active" : ""}`}
+                    style={{ padding: "4px 11px", fontSize: 11.5 }}
                     onClick={() => commitAura({ [field]: !config.aura[field] }, true)}
                   >
                     {label}
@@ -739,68 +765,68 @@ export function LightingStudioView({
           </div>
         </div>
 
-        {/* RIGHT COLUMN: CUSTOM IN-APP RGB COLOUR STUDIO + MANUAL HEX/RGB + 7 SAVED CUSTOM SLOTS */}
-        <div className="card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 13 }}>
+        {/* RIGHT CARD: STREAMLINED COLOUR STUDIO (KEEPS MULTI-COLOUR PAIRS TOGETHER!) */}
+        <div className="card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 10 }}>
           <div>
-            <div className="card-title" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+            <div className="card-title" style={{ justifyContent: "space-between", marginBottom: 9 }}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                <Palette size={15} style={{ color: "var(--accent)" }} /> Custom RGB Colour Studio
+                <Palette size={15} style={{ color: "var(--accent)" }} /> Colour Studio
               </span>
-
-              {isDualColor ? (
-                <div style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                  <button
-                    type="button"
-                    className={`seg-btn ${effectiveChannel === 1 ? "active" : ""}`}
-                    style={{ padding: "4px 9px", fontSize: 11, display: "inline-flex", alignItems: "center", gap: 5 }}
-                    onClick={() => setActiveChannel(1)}
-                  >
-                    <span style={{ width: 9, height: 9, borderRadius: 99, background: config.aura.color1_hex, border: "1px solid rgba(255,255,255,0.4)" }} />
-                    {c1Label}
-                  </button>
-                  <button
-                    type="button"
-                    className={`seg-btn ${effectiveChannel === 2 ? "active" : ""}`}
-                    style={{ padding: "4px 9px", fontSize: 11, display: "inline-flex", alignItems: "center", gap: 5 }}
-                    onClick={() => setActiveChannel(2)}
-                  >
-                    <span style={{ width: 9, height: 9, borderRadius: 99, background: config.aura.color2_hex, border: "1px solid rgba(255,255,255,0.4)" }} />
-                    {c2Label}
-                  </button>
-                  <button
-                    type="button"
-                    className="seg-btn"
-                    style={{ padding: "4px 7px", fontSize: 11 }}
-                    title="Swap Primary & Secondary colours"
-                    onClick={() =>
-                      commitAura({ color1_hex: config.aura.color2_hex, color2_hex: config.aura.color1_hex }, true)
-                    }
-                  >
-                    <ArrowLeftRight size={11} />
-                  </button>
-                </div>
+              {slotFeedback ? (
+                <span style={{ fontSize: 11, fontWeight: 700, color: "var(--accent)" }}>{slotFeedback}</span>
               ) : (
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, fontFamily: "monospace", fontWeight: 700, color: "var(--accent)" }}>
-                  <span
-                    style={{
-                      width: 14,
-                      height: 14,
-                      borderRadius: 4,
-                      background: currentHex,
-                      border: "1px solid rgba(255,255,255,0.4)",
-                      boxShadow: `0 0 10px ${currentHex}88`,
-                    }}
-                  />
-                  {currentHex}
+                <span style={{ fontSize: 11, fontFamily: "monospace", color: "var(--text-muted)", fontWeight: 700 }}>
+                  {isDualColor ? `${color1} → ${color2}` : currentHex}
                 </span>
               )}
             </div>
 
-            {/* 1. CUSTOM 2D SATURATION x BRIGHTNESS PAD (REPLACES UGLY OS COLOR POPUP!) */}
+            {/* UNIFIED DUAL-COLOUR PAIR BAR: KEEPS BOTH COLOURS VISIBLE & CONNECTED TOGETHER */}
+            {isDualColor && (
+              <div className="rgb-pair-dock">
+                <button
+                  type="button"
+                  className={`rgb-pair-half ${effectiveChannel === 1 ? "active" : ""}`}
+                  onClick={() => setActiveChannel(1)}
+                >
+                  <span className="rgb-pair-swatch" style={{ background: color1, boxShadow: `0 0 10px ${color1}88` }} />
+                  <div style={{ textAlign: "left", minWidth: 0 }}>
+                    <div style={{ fontSize: 10.5, fontWeight: 800, color: "var(--text-primary)" }}>{c1Label}</div>
+                    <div style={{ fontSize: 10, fontFamily: "monospace", color: "var(--text-muted)" }}>{color1}</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className="rgb-pair-swap"
+                  style={{ background: `linear-gradient(90deg, ${color1}, ${color2})` }}
+                  title="Swap colours"
+                  onClick={() => applyColorPair(color2, color1)}
+                >
+                  <span className="rgb-pair-swap-pill">
+                    <ArrowLeftRight size={11} />
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`rgb-pair-half ${effectiveChannel === 2 ? "active" : ""}`}
+                  onClick={() => setActiveChannel(2)}
+                >
+                  <span className="rgb-pair-swatch" style={{ background: color2, boxShadow: `0 0 10px ${color2}88` }} />
+                  <div style={{ textAlign: "left", minWidth: 0 }}>
+                    <div style={{ fontSize: 10.5, fontWeight: 800, color: "var(--text-primary)" }}>{c2Label}</div>
+                    <div style={{ fontSize: 10, fontFamily: "monospace", color: "var(--text-muted)" }}>{color2}</div>
+                  </div>
+                </button>
+              </div>
+            )}
+
+            {/* COMPACT 2D SATURATION x BRIGHTNESS PAD */}
             <div
               ref={svPadRef}
               className="rgb-sv-pad"
-              style={{ backgroundColor: hsvToHex(displayHue, 1, 1) }}
+              style={{ backgroundColor: hsvToHex(displayHue, 1, 1), height: isDualColor ? 104 : 124 }}
               onPointerDown={handleSvPointerDown}
               onPointerMove={handleSvPointerMove}
             >
@@ -816,8 +842,8 @@ export function LightingStudioView({
               />
             </div>
 
-            {/* 2. 360° RAINBOW HUE SPECTRUM SLIDER */}
-            <div className="rgb-hue-wrap">
+            {/* RAINBOW HUE SPECTRUM */}
+            <div className="rgb-hue-wrap" style={{ marginTop: 8 }}>
               <div className="rgb-hue-spectrum" />
               <input
                 type="range"
@@ -833,18 +859,18 @@ export function LightingStudioView({
               />
             </div>
 
-            {/* 3. MANUAL HEX + R / G / B CODE INPUTS + SAVE TO SLOT */}
-            <div className="rgb-manual-row">
-              <div className="rgb-preview-orb" style={{ background: currentHex, boxShadow: `0 0 16px ${currentHex}88` }} />
-              <label className="rgb-code-field" style={{ flex: "1.4 1 100px" }}>
-                <span>HEX</span>
+            {/* MANUAL HEX + R / G / B INPUT ROW */}
+            <div className="rgb-manual-row" style={{ marginTop: 8 }}>
+              <div className="rgb-preview-orb" style={{ background: currentHex, boxShadow: `0 0 14px ${currentHex}88`, width: 30, height: 30 }} />
+              <label className="rgb-code-field" style={{ flex: "1.4 1 92px" }}>
+                <span>{isDualColor ? `${effectiveChannel === 1 ? c1Label : c2Label} HEX` : "HEX"}</span>
                 <input
                   className="text-input"
                   value={hexDraft}
                   onChange={(e) => handleHexInputChange(e.target.value)}
                   onBlur={() => setHexDraft(currentHex)}
                   placeholder="#00F0FF"
-                  style={{ width: "100%", fontFamily: "monospace", fontWeight: 700, padding: "5px 8px", fontSize: 12 }}
+                  style={{ width: "100%", fontFamily: "monospace", fontWeight: 700, padding: "4px 7px", fontSize: 11.5 }}
                 />
               </label>
               <label className="rgb-code-field">
@@ -856,7 +882,7 @@ export function LightingStudioView({
                   className="text-input"
                   value={r}
                   onChange={(e) => handleRgbChannelChange(0, e.target.value)}
-                  style={{ width: "100%", fontFamily: "monospace", padding: "5px 6px", fontSize: 12 }}
+                  style={{ width: "100%", fontFamily: "monospace", padding: "4px 5px", fontSize: 11.5 }}
                 />
               </label>
               <label className="rgb-code-field">
@@ -868,7 +894,7 @@ export function LightingStudioView({
                   className="text-input"
                   value={g}
                   onChange={(e) => handleRgbChannelChange(1, e.target.value)}
-                  style={{ width: "100%", fontFamily: "monospace", padding: "5px 6px", fontSize: 12 }}
+                  style={{ width: "100%", fontFamily: "monospace", padding: "4px 5px", fontSize: 11.5 }}
                 />
               </label>
               <label className="rgb-code-field">
@@ -880,113 +906,114 @@ export function LightingStudioView({
                   className="text-input"
                   value={b}
                   onChange={(e) => handleRgbChannelChange(2, e.target.value)}
-                  style={{ width: "100%", fontFamily: "monospace", padding: "5px 6px", fontSize: 12 }}
+                  style={{ width: "100%", fontFamily: "monospace", padding: "4px 5px", fontSize: 11.5 }}
                 />
               </label>
             </div>
-
-            {/* 4. 7 SAVED CUSTOM COLOUR SLOTS */}
-            <div style={{ marginTop: 12 }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 7 }}>
-                <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", color: "var(--text-secondary)", textTransform: "uppercase" }}>
-                  Saved Custom Colours (7 Slots)
-                </span>
-                <button
-                  type="button"
-                  className="seg-btn"
-                  style={{ padding: "3px 9px", fontSize: 10.5, display: "inline-flex", alignItems: "center", gap: 4 }}
-                  onClick={saveToFirstEmptySlot}
-                >
-                  <BookmarkPlus size={11} style={{ color: "var(--accent)" }} />
-                  Save Current
-                </button>
-              </div>
-
-              <div className="rgb-slots-grid">
-                {savedSlots.map((slotHex, idx) => {
-                  const isCurrent = slotHex != null && slotHex.toUpperCase() === currentHex;
-                  return (
-                    <div key={idx} className={`rgb-slot-wrap ${isCurrent ? "active" : ""}`}>
-                      {slotHex ? (
-                        <>
-                          <button
-                            type="button"
-                            className="rgb-slot-swatch"
-                            style={{
-                              background: slotHex,
-                              boxShadow: isCurrent ? `0 0 14px ${slotHex}AA` : `inset 0 1px 0 rgba(255,255,255,0.3)`,
-                            }}
-                            title={`Slot ${idx + 1}: ${slotHex} — Click to apply`}
-                            onClick={() => {
-                              applyColorHex(slotHex, true);
-                              setSlotFeedback(`Applied Slot ${idx + 1} (${slotHex})`);
-                            }}
-                          >
-                            <span className="rgb-slot-num">{idx + 1}</span>
-                          </button>
-                          <div className="rgb-slot-actions">
-                            <button
-                              type="button"
-                              title={`Overwrite Slot ${idx + 1} with ${currentHex}`}
-                              onClick={() => saveColorToSlot(idx)}
-                            >
-                              <RotateCcw size={9} />
-                            </button>
-                            <button
-                              type="button"
-                              title={`Clear Slot ${idx + 1}`}
-                              onClick={() => clearSlot(idx)}
-                            >
-                              <X size={9} />
-                            </button>
-                          </div>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          className="rgb-slot-empty"
-                          title={`Save ${currentHex} into Slot ${idx + 1}`}
-                          onClick={() => saveColorToSlot(idx)}
-                        >
-                          <Plus size={13} />
-                          <span>{idx + 1}</span>
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
           </div>
 
-          {/* 5. 16 CURATED STUDIO COLOUR GEMS */}
-          <div style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: 11 }}>
-            <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: "0.06em", color: "var(--text-muted)", textTransform: "uppercase", marginBottom: 7 }}>
-              Quick Studio Swatches
+          {/* 7 SAVED CUSTOM SLOTS (SUPPORTS BOTH SINGLE COLOURS & DUAL-COLOUR PAIRS TOGETHER!) */}
+          <div style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: 9 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+              <span style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: "0.06em", color: "var(--text-muted)", textTransform: "uppercase" }}>
+                Saved Slots (7)
+              </span>
+              <button
+                type="button"
+                className="seg-btn"
+                style={{ padding: "2px 8px", fontSize: 10.5, display: "inline-flex", alignItems: "center", gap: 4 }}
+                onClick={saveToFirstEmptySlot}
+              >
+                <BookmarkPlus size={11} style={{ color: "var(--accent)" }} />
+                {isDualColor ? "Save Pair" : "Save Colour"}
+              </button>
             </div>
-            <div className="rgb-gems-grid">
-              {CURATED_GEMS.map((gem) => {
-                const active = currentHex === gem.hex;
+
+            <div className="rgb-slots-grid">
+              {savedSlots.map((rawSlot, idx) => {
+                const parsed = parseSlotValue(rawSlot);
+                const isPair = Boolean(parsed?.c2);
+                const isCurrent =
+                  parsed != null &&
+                  (isPair
+                    ? parsed.c1 === color1 && parsed.c2 === color2
+                    : parsed.c1 === currentHex);
                 return (
-                  <button
-                    key={gem.name}
-                    type="button"
-                    className={`rgb-gem-btn ${active ? "active" : ""}`}
-                    title={`${gem.name} (${gem.hex})`}
-                    onClick={() => applyColorHex(gem.hex, true)}
-                  >
-                    <span
-                      className="rgb-gem-dot"
-                      style={{
-                        background: gem.hex,
-                        boxShadow: active ? `0 0 10px ${gem.hex}` : "none",
-                      }}
-                    />
-                    <span>{gem.name}</span>
-                  </button>
+                  <div key={idx} className={`rgb-slot-wrap ${isCurrent ? "active" : ""}`}>
+                    {parsed ? (
+                      <>
+                        <button
+                          type="button"
+                          className="rgb-slot-swatch"
+                          style={{
+                            height: 30,
+                            background: parsed.c2
+                              ? `linear-gradient(135deg, ${parsed.c1} 50%, ${parsed.c2} 50%)`
+                              : parsed.c1,
+                            boxShadow: isCurrent ? `0 0 12px ${parsed.c1}99` : "inset 0 1px 0 rgba(255,255,255,0.28)",
+                          }}
+                          title={
+                            parsed.c2
+                              ? `Slot ${idx + 1}: Pair ${parsed.c1} + ${parsed.c2} — Click to apply both`
+                              : `Slot ${idx + 1}: ${parsed.c1} — Click to apply`
+                          }
+                          onClick={() => {
+                            if (parsed.c2) {
+                              applyColorPair(parsed.c1, parsed.c2);
+                              setSlotFeedback(`Applied Pair #${idx + 1}`);
+                            } else {
+                              applyColorHex(parsed.c1, true);
+                              setSlotFeedback(`Applied Slot ${idx + 1} (${parsed.c1})`);
+                            }
+                          }}
+                        >
+                          <span className="rgb-slot-num">{idx + 1}</span>
+                        </button>
+                        <div className="rgb-slot-actions">
+                          <button type="button" title={`Overwrite Slot ${idx + 1}`} onClick={() => saveCurrentToSlot(idx)}>
+                            <RotateCcw size={9} />
+                          </button>
+                          <button type="button" title={`Clear Slot ${idx + 1}`} onClick={() => clearSlot(idx)}>
+                            <X size={9} />
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="rgb-slot-empty"
+                        style={{ height: 49 }}
+                        title={isDualColor ? `Save ${color1} + ${color2} into Slot ${idx + 1}` : `Save ${currentHex} into Slot ${idx + 1}`}
+                        onClick={() => saveCurrentToSlot(idx)}
+                      >
+                        <Plus size={12} />
+                        <span>{idx + 1}</span>
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>
+          </div>
+
+          {/* CLEAN SINGLE ROW OF GLOWING QUICK COLOUR DOTS */}
+          <div className="rgb-dots-row">
+            {QUICK_DOTS.map((dot) => {
+              const active = currentHex === dot.hex;
+              return (
+                <button
+                  key={dot.name}
+                  type="button"
+                  className={`rgb-quick-dot ${active ? "active" : ""}`}
+                  style={{
+                    background: dot.hex,
+                    boxShadow: active ? `0 0 12px ${dot.hex}, 0 0 0 2px var(--bg-card), 0 0 0 3.5px ${dot.hex}` : "none",
+                  }}
+                  title={`${dot.name} (${dot.hex})`}
+                  onClick={() => applyColorHex(dot.hex, true)}
+                />
+              );
+            })}
           </div>
         </div>
       </div>

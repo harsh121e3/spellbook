@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api } from "../api";
+import { AlabasterWyrmCrest } from "../components/AlabasterWyrmCrest";
+import { formatPerfLabel } from "../themeLore";
 import { applyThemeToDocument } from "../themes";
 import type { HardwareCapabilities, SpellbookConfig, TelemetrySnapshot } from "../types";
 
@@ -8,8 +10,10 @@ export function FloatingHudStrip() {
   const [config, setConfig] = useState<SpellbookConfig | null>(null);
   const [caps, setCaps] = useState<HardwareCapabilities | null>(null);
   const [tel, setTel] = useState<TelemetrySnapshot | null>(null);
+  const [wyrmSweep, setWyrmSweep] = useState(false);
   const dragStarted = useRef(false);
   const winAccentRef = useRef<string | undefined>(undefined);
+  const prevTriggerRef = useRef<string>("");
 
   useEffect(() => {
     document.documentElement.classList.add("hud-root");
@@ -62,11 +66,41 @@ export function FloatingHudStrip() {
     };
   }, [config?.hud.move_mode]);
 
+  // Frosty crystalline sweep (Alabaster Wyrm) or Vine-Bloom ripple (Arcane) on Mini-HUD when mode/AC changes
+  useEffect(() => {
+    if (!config || !tel || (config.theme !== "alabaster-wyrm" && config.theme !== "arcane")) return;
+    const key = `${tel.performance_mode}|${tel.power_source}`;
+    if (!prevTriggerRef.current) {
+      prevTriggerRef.current = key;
+      return;
+    }
+    if (prevTriggerRef.current !== key) {
+      prevTriggerRef.current = key;
+      setWyrmSweep(true);
+      const t = window.setTimeout(() => setWyrmSweep(false), 900);
+      return () => window.clearTimeout(t);
+    }
+  }, [config?.theme, tel?.performance_mode, tel?.power_source]);
+
   if (!config || !tel || !config.hud.enabled || (config.hud.game_only && !tel.is_fullscreen_active)) {
     return null;
   }
 
   const hud = config.hud;
+  const isWyrm = config.theme === "alabaster-wyrm";
+  const isArcane = config.theme === "arcane";
+  const arcaneModeGlow =
+    tel.performance_mode === "turbo"
+      ? "#F472B6"
+      : tel.performance_mode === "balanced"
+        ? "#34D399"
+        : "#C8A4FF";
+  const wyrmLoad = Math.max(
+    tel.cpu_usage_pct,
+    tel.gpu_usage_pct ?? 0,
+    tel.cpu_temp_c ? Math.min(100, Math.max(0, ((tel.cpu_temp_c - 35) / 60) * 100)) : 0,
+  );
+  const wyrmRpm = Math.max(tel.cpu_fan_rpm ?? 0, tel.gpu_fan_rpm ?? 0);
   const ramUsed = tel.ram_used_mb / 1024;
   const ramTotal = Math.max(0.1, tel.ram_total_mb / 1024);
   const ramPct = Math.min(100, Math.max(0, (ramUsed / ramTotal) * 100));
@@ -111,16 +145,25 @@ export function FloatingHudStrip() {
       }}
     >
       <div
+        className={`${isWyrm ? "wyrm-hud-frame" : ""} ${wyrmSweep ? "wyrm-hud-sweep" : ""}`}
         style={{
-          width: 540,
+          width: isWyrm ? 566 : 540,
           height: 116,
           flexShrink: 0,
           transform: `scale(${hud.scale_percent / 100})`,
           transformOrigin: "center",
-          background: `linear-gradient(120deg, color-mix(in srgb, var(--bg-bar) ${hud.opacity_percent}%, transparent), color-mix(in srgb, var(--bg-card) ${hud.opacity_percent}%, transparent), color-mix(in srgb, var(--bg-bar) ${hud.opacity_percent}%, transparent))`,
-          border: hud.move_mode ? "2px dashed var(--accent)" : "1.5px solid var(--border-strong)",
-          borderRadius: config.theme === "cyberpunk" ? 10 : 20,
-          boxShadow: "var(--accent-glow), 0 6px 18px rgba(0, 0, 0, 0.58)",
+          background: isWyrm
+            ? `linear-gradient(125deg, rgba(10, 16, 24, ${Math.max(0.65, hud.opacity_percent / 100)}), rgba(21, 35, 51, ${Math.max(0.62, hud.opacity_percent / 100)}), rgba(10, 16, 24, ${Math.max(0.65, hud.opacity_percent / 100)}))`
+            : `linear-gradient(120deg, color-mix(in srgb, var(--bg-bar) ${hud.opacity_percent}%, transparent), color-mix(in srgb, var(--bg-card) ${hud.opacity_percent}%, transparent), color-mix(in srgb, var(--bg-bar) ${hud.opacity_percent}%, transparent))`,
+          border: hud.move_mode
+            ? "2px dashed var(--accent)"
+            : isWyrm
+              ? "1.5px solid rgba(122, 215, 240, 0.62)"
+              : "1.5px solid var(--border-strong)",
+          borderRadius: isWyrm ? 14 : config.theme === "cyberpunk" ? 10 : 20,
+          boxShadow: isWyrm
+            ? "inset 0 1px 0 rgba(232, 244, 255, 0.38), 0 0 24px rgba(122, 215, 240, 0.30), 0 8px 20px rgba(0, 0, 0, 0.65)"
+            : "var(--accent-glow), 0 6px 18px rgba(0, 0, 0, 0.58)",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
@@ -130,6 +173,37 @@ export function FloatingHudStrip() {
           overflow: "hidden",
         }}
       >
+        {/* Alabaster Wyrm centered mini White Dragon Crest + frost glow */}
+        {isWyrm && (
+          <div
+            style={{
+              position: "absolute",
+              left: "50%",
+              top: "50%",
+              transform: "translate(-50%, -50%)",
+              opacity: 0.24,
+              pointerEvents: "none",
+              zIndex: 0,
+            }}
+          >
+            <AlabasterWyrmCrest mode={tel.performance_mode} loadPct={wyrmLoad} fanRpm={wyrmRpm} size={102} compact />
+          </div>
+        )}
+        {/* Arcane centered emblem & curling mini vine accents */}
+        {isArcane && (
+          <svg
+            viewBox="0 0 540 116"
+            aria-hidden="true"
+            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none", zIndex: 0 }}
+          >
+            <path d="M4,18 C32,12 52,32 38,54 C28,68 14,62 20,52" fill="none" stroke={arcaneModeGlow} strokeOpacity="0.45" strokeWidth="1.6" strokeLinecap="round" />
+            <path d="M536,98 C508,104 488,84 502,62 C512,48 526,54 520,64" fill="none" stroke={arcaneModeGlow} strokeOpacity="0.45" strokeWidth="1.6" strokeLinecap="round" />
+            <circle cx="38" cy="54" r="2.4" fill={arcaneModeGlow} fillOpacity="0.85" />
+            <circle cx="502" cy="62" r="2.4" fill={arcaneModeGlow} fillOpacity="0.85" />
+            <polygon points="270,18 292,58 270,98 248,58" fill="none" stroke={arcaneModeGlow} strokeOpacity="0.22" strokeWidth="1.4" />
+            <circle cx="270" cy="58" r="32" fill="none" stroke="var(--accent)" strokeOpacity="0.16" strokeDasharray="6 6" />
+          </svg>
+        )}
         {hud.move_mode && <div style={{ position: "absolute", top: 5, right: 14, fontSize: 9, fontWeight: 800, letterSpacing: ".12em", color: "var(--accent)", zIndex: 2 }}>DRAG TO MOVE</div>}
         {/* Top subtle accent light beam */}
         <div
@@ -293,8 +367,14 @@ export function FloatingHudStrip() {
 
             {(hud.show_mode || hud.show_battery) && (
               <div style={{ display: "flex", gap: 8, fontSize: 9.5, color: "var(--text-muted)", letterSpacing: "0.08em", textTransform: "uppercase" }}>
-                {hud.show_mode && <span>MODE: {tel.performance_mode}</span>}
-                {hud.show_battery && tel.battery_percent != null && <span>BAT: {tel.battery_percent}%</span>}
+                {hud.show_mode && (
+                  <span style={{ color: isWyrm ? "var(--accent-2)" : undefined, fontWeight: isWyrm ? 800 : 600 }}>
+                    {isWyrm ? "STANCE" : "MODE"}: {formatPerfLabel(config.theme, tel.performance_mode, config.custom_themes)}
+                  </span>
+                )}
+                {hud.show_battery && tel.battery_percent != null && (
+                  <span>{isWyrm ? "HEARTFIRE" : "BAT"}: {tel.battery_percent}%</span>
+                )}
               </div>
             )}
           </div>
@@ -320,7 +400,9 @@ export function FloatingHudStrip() {
               />
             </svg>
             <div style={{ position: "absolute", textAlign: "center", lineHeight: 1.15 }}>
-              <div style={{ fontSize: 8.5, letterSpacing: "0.12em", color: "var(--text-muted)", fontWeight: 700 }}>RAM</div>
+              <div style={{ fontSize: 8.5, letterSpacing: "0.12em", color: "var(--text-muted)", fontWeight: 700 }}>
+                {isWyrm ? "AETHER" : "RAM"}
+              </div>
               <div style={{ fontSize: 15, fontWeight: 800, color: "var(--text-primary)" }}>{ramUsed.toFixed(1)}G</div>
               <div style={{ fontSize: 9, color: "var(--text-secondary)" }}>/ {ramTotal.toFixed(1)}</div>
             </div>
