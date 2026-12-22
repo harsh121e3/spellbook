@@ -1,4 +1,24 @@
-import type { BuiltinThemeId, CustomTheme, ThemeId } from "./types";
+import type {
+  BgGradientStyle,
+  BgPatternKind,
+  BuiltinThemeId,
+  CustomBatteryStyle,
+  CustomCardStyle,
+  CustomEmblemAnim,
+  CustomEmblemShape,
+  CustomFontStyle,
+  CustomParticleKind,
+  CustomTheme,
+  MageBackFx,
+  MageExpression,
+  MageFaceMark,
+  MageFamiliar,
+  MageHairStyle,
+  MageHeadgear,
+  MageVariant,
+  MageWeapon,
+  ThemeId,
+} from "./types";
 
 export interface ThemeDef {
   id: BuiltinThemeId;
@@ -13,8 +33,28 @@ export interface ThemeDef {
 }
 
 export type SurfaceAppearance = "system" | "dark" | "light";
+export type StartupThemeMode = "keep" | "shuffle-saved" | "fresh-random";
 
 const APPEARANCE_STORAGE_KEY = "spellbook_surface_appearance";
+const STARTUP_THEME_MODE_KEY = "spellbook_startup_theme_mode";
+
+export function loadStartupThemeMode(): StartupThemeMode {
+  try {
+    const v = window.localStorage.getItem(STARTUP_THEME_MODE_KEY);
+    if (v === "keep" || v === "shuffle-saved" || v === "fresh-random") return v;
+  } catch {
+    // ignore
+  }
+  return "keep";
+}
+
+export function saveStartupThemeMode(mode: StartupThemeMode): void {
+  try {
+    window.localStorage.setItem(STARTUP_THEME_MODE_KEY, mode);
+  } catch {
+    // ignore
+  }
+}
 
 export function loadSavedAppearance(): SurfaceAppearance {
   try {
@@ -516,5 +556,218 @@ export function createEmptyCustomTheme(index = 1): CustomTheme {
     label_cooling: "",
     custom_css: "",
     tagline: "",
+  };
+}
+
+function hslToHex(h: number, sPct: number, lPct: number): string {
+  const hue = ((h % 360) + 360) % 360;
+  const s = Math.max(0, Math.min(100, sPct)) / 100;
+  const l = Math.max(0, Math.min(100, lPct)) / 100;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = l - c / 2;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hue < 60) [r, g, b] = [c, x, 0];
+  else if (hue < 120) [r, g, b] = [x, c, 0];
+  else if (hue < 180) [r, g, b] = [0, c, x];
+  else if (hue < 240) [r, g, b] = [0, x, c];
+  else if (hue < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  const toHex = (v: number) =>
+    Math.max(0, Math.min(255, Math.round((v + m) * 255)))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
+}
+
+function pick<T>(arr: readonly T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+function randRange(min: number, max: number): number {
+  return min + Math.random() * (max - min);
+}
+
+const RANDOM_PREFIXES = [
+  "Astral",
+  "Obsidian",
+  "Velvet",
+  "Crimson",
+  "Cobalt",
+  "Solar",
+  "Phantom",
+  "Sunken",
+  "Gilded",
+  "Aether",
+  "Frost",
+  "Ember",
+  "Neon",
+  "Twilight",
+  "Verdant",
+  "Prism",
+  "Nocturne",
+  "Celestial",
+] as const;
+
+const RANDOM_NOUNS = [
+  "Grimoire",
+  "Eclipse",
+  "Sanctum",
+  "Nova",
+  "Horizon",
+  "Relic",
+  "Aegis",
+  "Vortex",
+  "Citadel",
+  "Mirage",
+  "Pulse",
+  "Crown",
+  "Bloom",
+  "Beacon",
+  "Drift",
+  "Rift",
+] as const;
+
+/**
+ * Procedurally synthesizes a harmonious, high-contrast CustomTheme utilizing
+ * Spellbook's full token, particle, surface, battery vessel, and pure-code SVG Mage engine.
+ */
+export function generateRandomCustomTheme(existingId?: string): CustomTheme {
+  const isLight = Math.random() < 0.16;
+  const baseHue = Math.floor(Math.random() * 360);
+  const harmonyOffsets = [34, 48, 125, 165, 195, 225, 315];
+  const secHue = (baseHue + pick(harmonyOffsets) + Math.floor(randRange(-10, 10))) % 360;
+
+  const accent = isLight
+    ? hslToHex(baseHue, randRange(66, 86), randRange(40, 50))
+    : hslToHex(baseHue, randRange(74, 96), randRange(62, 74));
+  const secondary = isLight
+    ? hslToHex(secHue, randRange(60, 82), randRange(38, 48))
+    : hslToHex(secHue, randRange(72, 94), randRange(60, 74));
+
+  const bgBase = isLight
+    ? hslToHex(baseHue, randRange(22, 36), randRange(95, 97))
+    : hslToHex(baseHue, randRange(22, 38), randRange(5.5, 8.5));
+  const bgEnd = isLight
+    ? hslToHex(secHue, randRange(20, 34), randRange(90, 93))
+    : hslToHex(secHue, randRange(24, 40), randRange(3.5, 6.0));
+  const bgSurface = isLight
+    ? hslToHex(baseHue, randRange(16, 28), 99)
+    : hslToHex(baseHue, randRange(20, 34), randRange(10.5, 14.5));
+
+  const cardStyle = pick<CustomCardStyle>(["minimal", "glass", "bordered", "neon", "sharp"]);
+  const isGlass = cardStyle === "glass";
+  const isSharp = cardStyle === "sharp";
+  const isNeon = cardStyle === "neon";
+
+  const bgGradientStyle = pick<BgGradientStyle>(["radial", "mesh", "linear"]);
+  const bgPattern = pick<BgPatternKind>(["none", "none", "dots", "grid", "hexgrid", "diagonal"]);
+  const particles = pick<CustomParticleKind>([
+    "sparks",
+    "embers",
+    "rain",
+    "arcane",
+    "fireflies",
+    "data",
+    "glass",
+    "none",
+  ]);
+  const batteryStyle = pick<CustomBatteryStyle>(["standard", "potion", "core", "minimal"]);
+  const fontStyle = pick<CustomFontStyle>(["sans", "geometric", "serif", "mono"]);
+  const emblemShape = pick<CustomEmblemShape>(["ring", "hex", "shield", "diamond", "star"]);
+  const emblemAnim = pick<CustomEmblemAnim>(["pulse", "float", "orbit", "aura"]);
+
+  const mageVariant = pick<MageVariant>(["classic", "cyber", "hooded", "royal"]);
+  const mageHairStyle = pick<MageHairStyle>(["long", "spiky", "bob", "hood"]);
+  const hairPalette = [
+    "#E2E8F0",
+    "#181825",
+    "#F5E6CA",
+    hslToHex(baseHue, 42, isLight ? 36 : 78),
+    hslToHex(secHue, 52, isLight ? 34 : 74),
+    "#CBD5E1",
+  ];
+  const mageHairHex = pick(hairPalette);
+  const mageHeadgear = pick<MageHeadgear>([
+    "witch-hat",
+    "headband",
+    "horns",
+    "horns-headband",
+    "crown",
+    "visor",
+    "hood",
+    "none",
+  ]);
+  const mageBackFx = pick<MageBackFx>(["ribbons", "devil-wings", "halo", "none"]);
+  const mageWeapon = pick<MageWeapon>(["staff", "greatsword", "katana", "orb"]);
+  const mageFaceMark = pick<MageFaceMark>(["none", "none", "rune", "scar", "anti-magic"]);
+  const mageFamiliar = pick<MageFamiliar>(["wisp", "dragon", "fox", "drone", "slime", "none"]);
+  const mageExpression = pick<MageExpression>(["auto", "calm", "fierce", "smug"]);
+  const heterochromia = Math.random() < 0.35;
+  const mageCloakHex = isLight
+    ? hslToHex(baseHue, 32, 24)
+    : hslToHex(baseHue, 30, 13);
+
+  const overdriveHeadgear = pick<MageHeadgear>(["horns", "horns-headband", "crown", "visor"]);
+  const overdriveBackFx = pick<MageBackFx>(["devil-wings", "halo", "ribbons"]);
+  const overdriveWeapon = pick<MageWeapon>(["greatsword", "katana", "staff", "orb"]);
+
+  const name = `${pick(RANDOM_PREFIXES)} ${pick(RANDOM_NOUNS)}`;
+  const styleLabel = cardStyle[0].toUpperCase() + cardStyle.slice(1);
+  const particleLabel = particles === "none" ? "Clean" : particles[0].toUpperCase() + particles.slice(1);
+
+  return {
+    ...createEmptyCustomTheme(),
+    id: existingId ?? `custom-rand-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+    name,
+    subtitle: `${isLight ? "Light" : "Dark"} · ${styleLabel} · ${particleLabel}`,
+    mode: isLight ? "light" : "dark",
+    accent,
+    secondary,
+    bg_base: bgBase,
+    bg_end: bgEnd,
+    bg_gradient_style: bgGradientStyle,
+    bg_gradient_angle: Math.round(randRange(115, 245)),
+    bg_surface: bgSurface,
+    card_style: cardStyle,
+    card_opacity: isGlass ? (isLight ? 62 : 46) : isLight ? 95 : 86,
+    card_blur: isGlass ? 24 : 14,
+    card_radius: isSharp ? 6 : isGlass ? 20 : 14,
+    control_radius: isSharp ? 5 : isGlass ? 12 : 10,
+    border_width: isNeon || cardStyle === "bordered" ? 13 : 10,
+    border_opacity: isNeon ? 42 : cardStyle === "bordered" ? 34 : 20,
+    glow_intensity: isNeon ? 58 : isGlass ? 38 : 28,
+    bg_pattern: bgPattern,
+    pattern_opacity: Math.round(randRange(7, 13)),
+    particles,
+    particle_density: Math.round(randRange(18, 34)),
+    particle_speed: Math.round(randRange(80, 120)),
+    battery_style: batteryStyle,
+    font_style: fontStyle,
+    emblem_shape: emblemShape,
+    emblem_anim: emblemAnim,
+    centerpiece_mode: "mage-ring",
+    mage_variant: mageVariant,
+    mage_hair_style: mageHairStyle,
+    mage_hair_hex: mageHairHex,
+    mage_headgear: mageHeadgear,
+    mage_back_fx: mageBackFx,
+    mage_weapon: mageWeapon,
+    mage_face_mark: mageFaceMark,
+    mage_eye_left_hex: accent,
+    mage_eye_right_hex: heterochromia ? secondary : accent,
+    mage_cloak_hex: mageCloakHex,
+    mage_trim_hex: secondary,
+    mage_familiar: mageFamiliar,
+    mage_expression: mageExpression,
+    mage_overdrive_enabled: true,
+    mage_overdrive_headgear: overdriveHeadgear,
+    mage_overdrive_back_fx: overdriveBackFx,
+    mage_overdrive_weapon: overdriveWeapon,
+    mage_overdrive_face_mark: mageFaceMark === "none" ? "rune" : mageFaceMark,
+    mage_overdrive_eye_hex: secondary,
+    tagline: `${name.toUpperCase()} · ${styleLabel.toUpperCase()}`,
   };
 }

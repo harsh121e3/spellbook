@@ -6,6 +6,7 @@ import {
   Bell,
   CheckCircle2,
   Cpu,
+  Dices,
   Download,
   Film,
   Flame,
@@ -33,6 +34,7 @@ import {
   Server,
   Settings,
   ShieldCheck,
+  Shuffle,
   Sparkles,
   Square,
   Sun,
@@ -64,9 +66,13 @@ import {
   applyThemeToDocument,
   createEmptyCustomTheme,
   findCustomTheme,
+  generateRandomCustomTheme,
   loadSavedAppearance,
+  loadStartupThemeMode,
   resolveSystemPrefersLight,
   saveAppearance,
+  saveStartupThemeMode,
+  type StartupThemeMode,
   type SurfaceAppearance,
 } from "./themes";
 import { formatPerfLabel, getThemeLore } from "./themeLore";
@@ -214,6 +220,12 @@ export function App() {
   const [settingsTab, setSettingsTab] = useState<"themes" | "notifications" | "startup" | "system">("themes");
   const [themeEditor, setThemeEditor] = useState<{ draft: CustomTheme; isEditing: boolean } | null>(null);
   const [themeStudioMsg, setThemeStudioMsg] = useState<string | null>(null);
+  const [randomPreviewTheme, setRandomPreviewTheme] = useState<CustomTheme | null>(null);
+  const randomPreviewRef = useRef<CustomTheme | null>(null);
+  randomPreviewRef.current = randomPreviewTheme;
+  const [startupThemeMode, setStartupThemeMode] = useState<StartupThemeMode>(() => loadStartupThemeMode());
+  const startupThemeModeRef = useRef<StartupThemeMode>(startupThemeMode);
+  startupThemeModeRef.current = startupThemeMode;
   const [activeWallpaperUrl, setActiveWallpaperUrl] = useState<string | null>(null);
   const [activeEmblemUrl, setActiveEmblemUrl] = useState<string | null>(null);
   const [introClipMsg, setIntroClipMsg] = useState<string | null>(null);
@@ -413,6 +425,41 @@ export function App() {
 
         if (!initDoneRef.current) {
           initDoneRef.current = true;
+          const bootThemeMode = startupThemeModeRef.current;
+          if (bootThemeMode === "fresh-random") {
+            const rolled = generateRandomCustomTheme();
+            setRandomPreviewTheme(rolled);
+            applyThemeToDocument(
+              rolled.id,
+              c.custom_accent_hex,
+              cap.windows_accent_hex,
+              surfaceAppearanceRef.current,
+              [...(c.custom_themes ?? []), rolled],
+            );
+          } else if (bootThemeMode === "shuffle-saved") {
+            const pool = [
+              "dark",
+              "light",
+              "material",
+              "liquid-glass",
+              "arcane",
+              ...(c.custom_themes ?? []).map((t) => t.id),
+            ].filter((id) => id !== c.theme);
+            if (pool.length > 0) {
+              const picked = pool[Math.floor(Math.random() * pool.length)];
+              void api.setTheme(picked).then((nextCfg) => {
+                if (!active) return;
+                setConfig(nextCfg);
+                applyThemeToDocument(
+                  nextCfg.theme,
+                  nextCfg.custom_accent_hex,
+                  cap.windows_accent_hex,
+                  surfaceAppearanceRef.current,
+                  nextCfg.custom_themes,
+                );
+              }).catch(() => {});
+            }
+          }
           if (c.startup_animation) {
             void (async () => {
               if (!active || document.visibilityState !== "visible") return;
@@ -459,12 +506,13 @@ export function App() {
       if (!active) return;
       setConfig(c);
       setHotkeyDraft(c.hotkeys);
+      const preview = randomPreviewRef.current;
       applyThemeToDocument(
-        c.theme,
+        preview ? preview.id : c.theme,
         c.custom_accent_hex,
         winAccentRef.current,
         surfaceAppearanceRef.current,
-        c.custom_themes,
+        preview ? [...(c.custom_themes ?? []), preview] : c.custom_themes,
       );
     });
     const unsubDisp = api.subscribeDisplay((d) => {
@@ -669,8 +717,8 @@ export function App() {
 
   // Load wallpaper & custom emblem blobs whenever the active custom theme changes
   const activeCustomTheme = useMemo(
-    () => (config ? findCustomTheme(config.theme, config.custom_themes) : undefined),
-    [config],
+    () => randomPreviewTheme ?? (config ? findCustomTheme(config.theme, config.custom_themes) : undefined),
+    [randomPreviewTheme, config],
   );
 
   useEffect(() => {
@@ -713,10 +761,77 @@ export function App() {
     customHex?: string,
     appearanceOverride?: SurfaceAppearance,
   ) => {
+    setRandomPreviewTheme(null);
     const mode = appearanceOverride ?? surfaceAppearanceRef.current;
     const next = await api.setTheme(theme, customHex);
     setConfig(next);
     applyThemeToDocument(next.theme, next.custom_accent_hex, caps?.windows_accent_hex, mode, next.custom_themes);
+  };
+
+  const handleRollRandomTheme = () => {
+    const rolled = generateRandomCustomTheme();
+    setRandomPreviewTheme(rolled);
+    applyThemeToDocument(
+      rolled.id,
+      config?.custom_accent_hex,
+      caps?.windows_accent_hex,
+      surfaceAppearanceRef.current,
+      [...(config?.custom_themes ?? []), rolled],
+    );
+    setThemeStudioMsg(`Rolled "${rolled.name}" — previewing live across the app. Click Save to keep it!`);
+  };
+
+  const handleShuffleSavedTheme = async () => {
+    if (!config) return;
+    const pool = [
+      "dark",
+      "light",
+      "material",
+      "liquid-glass",
+      "arcane",
+      ...(config.custom_themes ?? []).map((t) => t.id),
+    ].filter((id) => id !== (randomPreviewTheme ? "" : config.theme));
+    if (pool.length === 0) return;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    await handleTheme(picked);
+    const pickedCustom = config.custom_themes?.find((t) => t.id === picked);
+    const label = pickedCustom?.name ?? THEMES.find((t) => t.id === picked)?.name ?? picked;
+    setThemeStudioMsg(`Shuffled to "${label}".`);
+  };
+
+  const handleSaveRandomPreview = async () => {
+    if (!randomPreviewTheme || !caps) return;
+    const toSave = randomPreviewTheme;
+    const updated = await api.saveCustomTheme(toSave, true);
+    setRandomPreviewTheme(null);
+    setConfig(updated);
+    applyThemeToDocument(
+      updated.theme,
+      updated.custom_accent_hex,
+      caps.windows_accent_hex,
+      surfaceAppearanceRef.current,
+      updated.custom_themes,
+    );
+    setThemeStudioMsg(`Saved and applied "${toSave.name}" to Your Custom Themes!`);
+  };
+
+  const handleDiscardRandomPreview = () => {
+    setRandomPreviewTheme(null);
+    if (!config || !caps) return;
+    applyThemeToDocument(
+      config.theme,
+      config.custom_accent_hex,
+      caps.windows_accent_hex,
+      surfaceAppearanceRef.current,
+      config.custom_themes,
+    );
+    setThemeStudioMsg("Reverted to your saved theme.");
+  };
+
+  const handleStartupThemeMode = (mode: StartupThemeMode) => {
+    saveStartupThemeMode(mode);
+    setStartupThemeMode(mode);
+    startupThemeModeRef.current = mode;
   };
 
   const applyMinimalStyle = async (
@@ -961,8 +1076,13 @@ export function App() {
         : "Sleeping";
 
   const customThemes = config.custom_themes ?? [];
+  const effectiveCustomThemes = randomPreviewTheme ? [...customThemes, randomPreviewTheme] : customThemes;
+  const effectiveThemeId = randomPreviewTheme ? randomPreviewTheme.id : config.theme;
+  const effectiveConfig: SpellbookConfig = randomPreviewTheme
+    ? { ...config, theme: randomPreviewTheme.id, custom_themes: effectiveCustomThemes }
+    : config;
   const totalThemeCards = 4 + customThemes.length;
-  const lore = getThemeLore(config.theme, customThemes);
+  const lore = getThemeLore(effectiveThemeId, effectiveCustomThemes);
 
   const startDrag = () => {
     if (isTauri()) void getCurrentWindow().startDragging();
@@ -970,8 +1090,8 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <ThemeBackdrop theme={config.theme} customTheme={activeCustomTheme} wallpaperUrl={activeWallpaperUrl} />
-      <WorldParticles theme={config.theme} customTheme={activeCustomTheme} />
+      <ThemeBackdrop theme={effectiveThemeId} customTheme={activeCustomTheme} wallpaperUrl={activeWallpaperUrl} />
+      <WorldParticles theme={effectiveThemeId} customTheme={activeCustomTheme} />
       {showIntro && (
         <StartupPortalIntro
           theme={introPreviewTheme ?? config.theme}
@@ -1052,7 +1172,7 @@ export function App() {
             onClick={() => setPage("performance")}
             title={`Active performance mode: ${config.performance_mode[0].toUpperCase() + config.performance_mode.slice(1)}`}
           >
-            {formatPerfLabel(config.theme, config.performance_mode, customThemes)}
+            {formatPerfLabel(effectiveThemeId, config.performance_mode, effectiveCustomThemes)}
           </button>
 
           {caps.is_admin && (
@@ -1143,7 +1263,7 @@ export function App() {
                   ? "active"
                   : "idle";
           const sharedHomeProps: HomeLayoutSharedProps = {
-            config,
+            config: effectiveConfig,
             caps,
             tel,
             activeCustomTheme,
@@ -1251,12 +1371,12 @@ export function App() {
                 watts={tel.cpu_watts}
                 rpm={tel.cpu_fan_rpm}
                 percent={cpuPct}
-                theme={config.theme}
+                theme={effectiveThemeId}
                 sparkline={cpuSpark}
               />
 
               <PortalEmblem
-                theme={config.theme}
+                theme={effectiveThemeId}
                 customTheme={activeCustomTheme}
                 emblemUrl={activeEmblemUrl}
                 deviceModel={caps.device_model}
@@ -1280,7 +1400,7 @@ export function App() {
                 watts={tel.gpu_watts}
                 rpm={tel.gpu_fan_rpm}
                 percent={gpuPct}
-                theme={config.theme}
+                theme={effectiveThemeId}
                 secondary
                 sparkline={gpuSpark}
               />
@@ -1586,9 +1706,9 @@ export function App() {
 
             {/* Live Theme-Reactive 4-Card Hardware Vitals Deck (RAM, Storage, Battery & ETA, Fans & Cooling) */}
             <HomeVitalsDeck
-              theme={config.theme}
+              theme={effectiveThemeId}
               customTheme={activeCustomTheme}
-              config={config}
+              config={effectiveConfig}
               caps={caps}
               tel={tel}
               activeProfile={activeProfile}
@@ -1698,10 +1818,10 @@ export function App() {
         {/* ==================== PERFORMANCE & COOLING PAGE ==================== */}
         {page === "performance" && (
           <PerformanceView
-            config={config}
+            config={effectiveConfig}
             caps={caps}
             tel={tel}
-            customThemes={customThemes}
+            customThemes={effectiveCustomThemes}
             activeProfile={activeProfile}
             fanStatusMsg={fanStatusMsg}
             prereqBusy={prereqBusy}
@@ -1745,7 +1865,7 @@ export function App() {
         {/* ==================== BATTERY PAGE ==================== */}
         {page === "battery" && (
           <BatteryCareView
-            config={config}
+            config={effectiveConfig}
             caps={caps}
             tel={tel}
             powerHistory={powerHistory}
@@ -2977,7 +3097,7 @@ export function App() {
                             ? appUpdate.update_available
                               ? `v${appUpdate.current_version} → v${appUpdate.latest_version} Ready`
                               : `v${appUpdate.current_version} · Up to Date`
-                            : "v1.2.0"}
+                            : "v1.2.1"}
                         </span>
                       </div>
                       <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
@@ -3557,6 +3677,40 @@ export function App() {
                       </button>
                     ))}
                   </div>
+
+                  <div
+                    className="setting-row"
+                    style={{ marginTop: 12, paddingTop: 11, borderTop: "1px solid var(--border-subtle)", borderBottom: "none", paddingBottom: 0 }}
+                  >
+                    <div>
+                      <div className="setting-label" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <Dices size={13} style={{ color: "var(--accent)" }} />
+                        Random Theme on Launch
+                      </div>
+                      <div className="setting-desc">
+                        Keep your active theme, shuffle saved themes, or roll a brand-new look every time Spellbook opens
+                      </div>
+                    </div>
+                    <div className="seg-group">
+                      {(
+                        [
+                          { id: "keep", label: "Keep Current" },
+                          { id: "shuffle-saved", label: "Shuffle Saved" },
+                          { id: "fresh-random", label: "Fresh Random" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`seg-btn ${startupThemeMode === opt.id ? "active" : ""}`}
+                          style={{ padding: "4px 10px", fontSize: 11 }}
+                          onClick={() => handleStartupThemeMode(opt.id)}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
                 {/* USER CUSTOM THEMES STUDIO */}
@@ -3574,6 +3728,26 @@ export function App() {
                         type="button"
                         className="seg-btn active"
                         style={{ padding: "6px 12px", fontSize: 11.5 }}
+                        title="Generate a fresh harmonious procedural theme with matching Code Mage & particles"
+                        onClick={handleRollRandomTheme}
+                      >
+                        <Dices size={13} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                        Random Theme
+                      </button>
+                      <button
+                        type="button"
+                        className="seg-btn"
+                        style={{ padding: "6px 11px", fontSize: 11.5 }}
+                        title="Jump to a random built-in or saved custom theme"
+                        onClick={() => void handleShuffleSavedTheme()}
+                      >
+                        <Shuffle size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                        Shuffle Saved
+                      </button>
+                      <button
+                        type="button"
+                        className="seg-btn"
+                        style={{ padding: "6px 12px", fontSize: 11.5 }}
                         onClick={() => {
                           setThemeStudioMsg(null);
                           setThemeEditor({
@@ -3583,7 +3757,7 @@ export function App() {
                         }}
                       >
                         <Plus size={13} style={{ verticalAlign: "middle", marginRight: 4 }} />
-                        Create Custom Theme
+                        Create Theme
                       </button>
                       <button
                         type="button"
@@ -3617,6 +3791,7 @@ export function App() {
                           try {
                             const updated = await api.importCustomTheme();
                             if (updated) {
+                              setRandomPreviewTheme(null);
                               setConfig(updated);
                               applyThemeToDocument(
                                 updated.theme,
@@ -4814,7 +4989,7 @@ export function App() {
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <span className="status-pill">
-                          Spellbook v{appUpdate?.current_version ?? "1.2.0"}
+                          Spellbook v{appUpdate?.current_version ?? "1.2.1"}
                         </span>
                         <button
                           type="button"
@@ -4963,6 +5138,78 @@ export function App() {
         </div>
       </main>
 
+      {/* FLOATING LIVE RANDOM THEME PREVIEW BAR (works across Home, Games, Battery, etc.) */}
+      {randomPreviewTheme && (
+        <div className="random-theme-dock">
+          <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}>
+            <span
+              style={{
+                width: 24,
+                height: 24,
+                borderRadius: 999,
+                background: `linear-gradient(135deg, ${randomPreviewTheme.accent}, ${randomPreviewTheme.secondary})`,
+                border: "1.5px solid rgba(255,255,255,0.4)",
+                flexShrink: 0,
+                display: "grid",
+                placeItems: "center",
+                color: "#090C12",
+              }}
+            >
+              <Dices size={13} />
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 800, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {randomPreviewTheme.name}
+              </div>
+              <div style={{ fontSize: 10.5, color: "var(--text-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {randomPreviewTheme.subtitle} · Live Preview
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            <button
+              type="button"
+              className="seg-btn"
+              style={{ padding: "5px 10px", fontSize: 11.5 }}
+              onClick={handleRollRandomTheme}
+            >
+              <Dices size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+              Roll Again
+            </button>
+            <button
+              type="button"
+              className="seg-btn"
+              style={{ padding: "5px 10px", fontSize: 11.5 }}
+              onClick={() => {
+                setThemeEditor({ draft: { ...randomPreviewTheme }, isEditing: false });
+              }}
+            >
+              <Pencil size={11} style={{ verticalAlign: "middle", marginRight: 4 }} />
+              Customize
+            </button>
+            <button
+              type="button"
+              className="seg-btn active"
+              style={{ padding: "5px 12px", fontSize: 11.5 }}
+              onClick={() => void handleSaveRandomPreview()}
+            >
+              <CheckCircle2 size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+              Save Theme
+            </button>
+            <button
+              type="button"
+              className="seg-btn"
+              style={{ padding: "5px 7px", fontSize: 11.5 }}
+              title="Discard preview and revert to previous theme"
+              onClick={handleDiscardRandomPreview}
+            >
+              <X size={12} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* CUSTOM THEME CREATOR / EDITOR MODAL */}
       {themeEditor && (
         <CustomThemeStudioModal
@@ -4970,6 +5217,7 @@ export function App() {
           isEditing={themeEditor.isEditing}
           onClose={() => setThemeEditor(null)}
           onSaved={async (saved) => {
+            setRandomPreviewTheme(null);
             const updated = await api.saveCustomTheme(saved, true);
             setConfig(updated);
             applyThemeToDocument(

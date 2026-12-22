@@ -49,13 +49,14 @@ Built through iterative vibe-coding sessions with an AI coding agent (**Antigrav
 Spellbook ships intentionally lean with **4 clean built-in styles** (`Classic`, `Material`, `Liquid Glass`, `Arcane`), and puts full creative control in your hands via **Settings → Themes**:
 
 - **In-App Community Theme Gallery ([harsh121e3/spellbook-themes](https://github.com/harsh121e3/spellbook-themes)):** Browse, filter, and 1-click install community `.spelltheme.json` themes directly inside Spellbook — complete with automatic CSS sanitization (`@import` and external remote URLs stripped for privacy).
+- **Procedural Random Theme Engine & Shuffle on Launch:** Click **Random Theme** in **Settings → Themes** (or **Randomize** inside Theme Studio) to synthesize a fresh, color-harmonized theme with matching Code Mage, familiar, Overdrive form, particles & surface style — preview it live across Home, Games & Battery via the floating dock, hit **Roll Again**, **Customize**, or **Save Theme**, or set **Random Theme on Launch** (`Keep Current` / `Shuffle Saved` / `Fresh Random`).
 - **Simple & Power (Pro) Theme Studio:** Customize accent/surface palettes, wallpaper overlays (auto-palette extraction from any image), animated PNG/SVG/GIF emblems, background particles, card shapes/blur/borders, custom labels, raw CSS overrides, and optional trimmed local/YouTube startup clips (`From → To` timestamp selector).
 - **Hardware-Reactive Pure-Code SVG Mage & Familiars:** Morph the animated cursor-tracking centerpiece purely through theme tokens — pick Hair Style & Color, Headgear, Back Aura/Wings, Weapon/Relic, Face Marks, Dual Eye Colors, **Floating Familiars** (Arcane Wisp, Shadow Dragon, Spirit Fox, Holo-Drone, Mana Slime), **Expressions** (Auto, Calm, Fierce, Smug, Sleepy Idle Zzz), and an **Awakened / Overdrive Form** that triggers a transformation shockwave automatically when Turbo mode or heavy load kicks in!
 - **Export & Share Your Theme Presets (`.spelltheme.json`):** Hit **Export** on any custom theme to bundle your setup into a shareable `.spelltheme.json`, or open a PR to [harsh121e3/spellbook-themes](https://github.com/harsh121e3/spellbook-themes) (or share in [GitHub Discussions](https://github.com/harsh121e3/spellbook/discussions)) so it appears in everyone's in-app gallery!
 
 ## Feedback & Contributions
 
-Because Spellbook was **vibe-coded** and is actively evolving (`v1.2.0`), your feedback makes a huge difference!
+Because Spellbook was **vibe-coded** and is actively evolving (`v1.2.1`), your feedback makes a huge difference!
 - **Hit a bug or BIOS quirk on your TUF/ROG model?** Open an **[Issue](https://github.com/harsh121e3/spellbook/issues)** with your laptop model (e.g., `TUF F15 FX507`, `TUF A16 Advantage FA617`) and what happened.
 - **Have UI ideas, feature requests, or theme presets to show off?** Start a thread in **[Discussions](https://github.com/harsh121e3/spellbook/discussions)** or send a Pull Request!
 

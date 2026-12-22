@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   Code2,
   Copy,
+  Dices,
   Film,
   Image as ImageIcon,
   Layers,
@@ -15,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../api";
-import { buildCustomThemeVars, fontStackForStyle } from "../themes";
+import { buildCustomThemeVars, fontStackForStyle, generateRandomCustomTheme } from "../themes";
 import type {
   BgGradientStyle,
   BgPatternKind,
@@ -602,7 +603,28 @@ export function CustomThemeStudioModal({
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="seg-btn"
+              style={{ padding: "5px 11px", fontSize: 11.5, display: "inline-flex", alignItems: "center", gap: 5 }}
+              title="Generate a fresh harmonious palette, surface, particles & Code Mage look"
+              onClick={() => {
+                const rolled = generateRandomCustomTheme(draft.id);
+                setDraft((prev) => ({
+                  ...rolled,
+                  id: prev.id,
+                  wallpaper_file: prev.wallpaper_file,
+                  wallpaper_opacity: prev.wallpaper_opacity,
+                  wallpaper_blur: prev.wallpaper_blur,
+                  emblem_file: prev.emblem_file,
+                }));
+                setStatusMsg(`Rolled "${rolled.name}" — tweak anything or hit Save.`);
+              }}
+            >
+              <Dices size={13} style={{ color: "var(--accent)" }} />
+              Randomize
+            </button>
             <div
               style={{
                 display: "inline-flex",
