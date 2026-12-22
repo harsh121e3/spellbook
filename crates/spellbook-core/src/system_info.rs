@@ -7,12 +7,12 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use windows::core::{w, BOOL, BSTR, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, RECT};
+use windows::core::{s, w, BOOL, BSTR, GUID, PCWSTR, PWSTR};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HMODULE, HWND, INVALID_HANDLE_VALUE, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::Storage::FileSystem::{
@@ -24,6 +24,7 @@ use windows::Win32::System::Com::{
     COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
 };
 use windows::Win32::System::IO::DeviceIoControl;
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Registry::{
     RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
     HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, REG_DWORD, REG_SZ,
@@ -1459,6 +1460,188 @@ pub fn is_protected_system_process(name: &str) -> bool {
     )
 }
 
+/// Hardware PCIe PnP power state of a discrete GPU, queried purely from Windows' in-memory
+/// Configuration Manager (`cfgmgr32.dll`) with ZERO PCIe traffic and ZERO GPU wake-ups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DgpuPowerState {
+    /// Device is present on PCIe and powered in D0 (genuinely awake)
+    AwakeD0,
+    /// Device is present on PCIe and asleep in D1/D2/D3hot/D3cold
+    SleepingD3,
+    /// Device is absent / phantom (`CM_PROB_PHANTOM` or powered off in Eco mode)
+    Absent,
+    /// CfgMgr32 unavailable or returned an unexpected power state
+    Unknown,
+}
+
+#[repr(C)]
+struct DevPropKey {
+    fmtid: GUID,
+    pid: u32,
+}
+
+// DEVPKEY_Device_PowerData = {540b947e-8b40-45bc-a8a2-6a0b894cbda2}, 30
+const DEVPKEY_DEVICE_POWER_DATA: DevPropKey = DevPropKey {
+    fmtid: GUID::from_values(
+        0x540b_947e,
+        0x8b40,
+        0x45bc,
+        [0xa8, 0xa2, 0x6a, 0x0b, 0x89, 0x4c, 0xbd, 0xa2],
+    ),
+    pid: 30,
+};
+
+const CR_SUCCESS: u32 = 0;
+const CM_GETIDLIST_FILTER_PRESENT: u32 = 0x0000_0100;
+const CM_GETIDLIST_FILTER_CLASS: u32 = 0x0000_0200;
+const CM_LOCATE_DEVNODE_NORMAL: u32 = 0x0000_0000;
+const CM_REENUMERATE_NORMAL: u32 = 0x0000_0000;
+
+type FnCmGetIdListSizeW = unsafe extern "system" fn(*mut u32, *const u16, u32) -> u32;
+type FnCmGetIdListW = unsafe extern "system" fn(*const u16, *mut u16, u32, u32) -> u32;
+type FnCmLocateDevNodeW = unsafe extern "system" fn(*mut u32, *const u16, u32) -> u32;
+type FnCmGetDevNodePropW =
+    unsafe extern "system" fn(u32, *const DevPropKey, *mut u32, *mut u8, *mut u32, u32) -> u32;
+type FnCmReenumerateDevNode = unsafe extern "system" fn(u32, u32) -> u32;
+
+struct CfgMgr32Fns {
+    _module: HMODULE,
+    get_id_list_size: FnCmGetIdListSizeW,
+    get_id_list: FnCmGetIdListW,
+    locate_devnode: FnCmLocateDevNodeW,
+    get_devnode_prop: FnCmGetDevNodePropW,
+    reenumerate_devnode: FnCmReenumerateDevNode,
+}
+
+unsafe impl Send for CfgMgr32Fns {}
+unsafe impl Sync for CfgMgr32Fns {}
+
+static CFGMGR32: OnceLock<Option<CfgMgr32Fns>> = OnceLock::new();
+
+fn cfgmgr32() -> Option<&'static CfgMgr32Fns> {
+    CFGMGR32
+        .get_or_init(|| unsafe {
+            let module = LoadLibraryW(w!("cfgmgr32.dll")).ok()?;
+            let get_id_list_size = GetProcAddress(module, s!("CM_Get_Device_ID_List_SizeW"))?;
+            let get_id_list = GetProcAddress(module, s!("CM_Get_Device_ID_ListW"))?;
+            let locate_devnode = GetProcAddress(module, s!("CM_Locate_DevNodeW"))?;
+            let get_devnode_prop = GetProcAddress(module, s!("CM_Get_DevNode_PropertyW"))?;
+            let reenumerate_devnode = GetProcAddress(module, s!("CM_Reenumerate_DevNode"))?;
+            Some(CfgMgr32Fns {
+                _module: module,
+                get_id_list_size: std::mem::transmute(get_id_list_size),
+                get_id_list: std::mem::transmute(get_id_list),
+                locate_devnode: std::mem::transmute(locate_devnode),
+                get_devnode_prop: std::mem::transmute(get_devnode_prop),
+                reenumerate_devnode: std::mem::transmute(reenumerate_devnode),
+            })
+        })
+        .as_ref()
+}
+
+/// Parses `CM_POWER_DATA.PD_MostRecentPowerState` (offset 4, u32) into `DgpuPowerState`.
+pub fn parse_cm_power_data_state(buf: &[u8]) -> DgpuPowerState {
+    if buf.len() < 8 {
+        return DgpuPowerState::Unknown;
+    }
+    let state = u32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]);
+    match state {
+        1 => DgpuPowerState::AwakeD0,
+        2..=4 => DgpuPowerState::SleepingD3,
+        _ => DgpuPowerState::Unknown,
+    }
+}
+
+/// Reads the zero-wake kernel PCIe power state of the NVIDIA discrete GPU (`PCI\VEN_10DE...`)
+/// from Windows' PnP Configuration Manager without touching NVML or waking a sleeping D3 GPU.
+pub fn query_nvidia_dgpu_power_state() -> DgpuPowerState {
+    let Some(cm) = cfgmgr32() else {
+        return DgpuPowerState::Unknown;
+    };
+
+    // Display adapter class GUID: {4d36e968-e325-11ce-bfc1-08002be10318}
+    let display_class: Vec<u16> = "{4d36e968-e325-11ce-bfc1-08002be10318}\0"
+        .encode_utf16()
+        .collect();
+    let flags = CM_GETIDLIST_FILTER_CLASS | CM_GETIDLIST_FILTER_PRESENT;
+
+    unsafe {
+        let mut needed: u32 = 0;
+        if (cm.get_id_list_size)(&mut needed, display_class.as_ptr(), flags) != CR_SUCCESS
+            || needed == 0
+        {
+            return DgpuPowerState::Unknown;
+        }
+        let mut buf = vec![0u16; needed as usize + 2];
+        if (cm.get_id_list)(display_class.as_ptr(), buf.as_mut_ptr(), buf.len() as u32, flags)
+            != CR_SUCCESS
+        {
+            return DgpuPowerState::Unknown;
+        }
+
+        // Multi-SZ list of currently PRESENT display adapter instance IDs
+        let mut start = 0usize;
+        let mut nv_wide: Option<Vec<u16>> = None;
+        while start < buf.len() {
+            let end = buf[start..].iter().position(|&c| c == 0).unwrap_or(0);
+            if end == 0 {
+                break;
+            }
+            let slice = &buf[start..start + end];
+            let id = String::from_utf16_lossy(slice);
+            if id.to_ascii_uppercase().starts_with("PCI\\VEN_10DE") {
+                let mut z = slice.to_vec();
+                z.push(0);
+                nv_wide = Some(z);
+                break;
+            }
+            start += end + 1;
+        }
+
+        let Some(nv_id) = nv_wide else {
+            return DgpuPowerState::Absent;
+        };
+
+        let mut devinst: u32 = 0;
+        if (cm.locate_devnode)(&mut devinst, nv_id.as_ptr(), CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS
+        {
+            return DgpuPowerState::Absent;
+        }
+
+        let mut prop_type: u32 = 0;
+        let mut pdata = [0u8; 64];
+        let mut psize: u32 = pdata.len() as u32;
+        if (cm.get_devnode_prop)(
+            devinst,
+            &DEVPKEY_DEVICE_POWER_DATA,
+            &mut prop_type,
+            pdata.as_mut_ptr(),
+            &mut psize,
+            0,
+        ) != CR_SUCCESS
+        {
+            return DgpuPowerState::Unknown;
+        }
+        parse_cm_power_data_state(&pdata[..(psize as usize).min(pdata.len())])
+    }
+}
+
+/// Triggers a Windows PnP hardware rescan (equivalent to Device Manager "Scan for hardware changes")
+/// so a discrete GPU that stayed phantom (`CM_PROB_PHANTOM`) after waking from Eco re-attaches cleanly.
+pub fn rescan_pnp_devices() -> bool {
+    let Some(cm) = cfgmgr32() else {
+        return false;
+    };
+    unsafe {
+        let mut root: u32 = 0;
+        if (cm.locate_devnode)(&mut root, std::ptr::null(), CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS
+        {
+            return false;
+        }
+        (cm.reenumerate_devnode)(root, CM_REENUMERATE_NORMAL) == CR_SUCCESS
+    }
+}
+
 /// Safely terminates a user-space process holding the dGPU awake (refuses critical Windows processes).
 pub fn terminate_user_process(pid: u32) -> Result<String, String> {
     if pid == 0 || pid == std::process::id() {
@@ -1481,6 +1664,23 @@ pub fn terminate_user_process(pid: u32) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_cm_power_data_d0_and_d3_states() {
+        let mut d0 = [0u8; 56];
+        d0[0..4].copy_from_slice(&56u32.to_le_bytes());
+        d0[4..8].copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(parse_cm_power_data_state(&d0), DgpuPowerState::AwakeD0);
+
+        let mut d3 = [0u8; 56];
+        d3[0..4].copy_from_slice(&56u32.to_le_bytes());
+        d3[4..8].copy_from_slice(&4u32.to_le_bytes());
+        assert_eq!(parse_cm_power_data_state(&d3), DgpuPowerState::SleepingD3);
+
+        assert_eq!(parse_cm_power_data_state(&[0u8; 4]), DgpuPowerState::Unknown);
+        // Live smoke check must never panic on any host
+        let _ = query_nvidia_dgpu_power_state();
+    }
 
     #[test]
     fn classifies_all_asus_tuf_gpu_combinations() {

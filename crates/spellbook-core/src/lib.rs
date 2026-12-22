@@ -929,7 +929,8 @@ impl SpellbookBackend {
                 }
             }
             GpuMode::Standard => {
-                let r = if hw_eco {
+                let mut dgpu_attached = true;
+                let r = if hw_eco || (self.gpu_inventory.is_nvidia_gpu && crate::system_info::query_nvidia_dgpu_power_state() == crate::system_info::DgpuPowerState::Absent) {
                     let res = self.acpi.set_gpu_eco(false);
                     for _ in 0..5 {
                         std::thread::sleep(Duration::from_millis(250));
@@ -937,6 +938,7 @@ impl SpellbookBackend {
                             break;
                         }
                     }
+                    dgpu_attached = self.ensure_dgpu_present_after_wake();
                     if self.gpu_inventory.is_nvidia_gpu {
                         crate::nvml::resume_from_eco();
                     }
@@ -945,11 +947,15 @@ impl SpellbookBackend {
                     Ok(1)
                 };
                 let live_eco = self.acpi.get_gpu_eco();
-                append_log(&format!("set_gpu_mode(Standard): eco_off={r:?}, live_eco={live_eco:?}"));
+                append_log(&format!(
+                    "set_gpu_mode(Standard): eco_off={r:?}, live_eco={live_eco:?}, dgpu_attached={dgpu_attached}"
+                ));
                 let mut cfg = self.config.lock().expect("config mutex poisoned");
                 cfg.gpu_mode = GpuMode::Standard;
                 let _ = cfg.save();
-                let hybrid_label = if self.gpu_inventory.is_amd_dgpu {
+                let hybrid_label = if !dgpu_attached {
+                    "Standard set, but Windows still reports the NVIDIA dGPU disconnected (CM_PROB_PHANTOM) after waking from Eco — restart Windows to re-attach it cleanly."
+                } else if self.gpu_inventory.is_amd_dgpu {
                     "Hybrid AMD SmartShift (Standard) active — Radeon dGPU wakes for games and sleeps when idle."
                 } else if self.gpu_inventory.is_nvidia_gpu {
                     "Hybrid NVIDIA Optimus (Standard) active — dGPU wakes for games and sleeps when idle."
@@ -959,7 +965,7 @@ impl SpellbookBackend {
                 GpuSwitchResult {
                     config: cfg.clone(),
                     message: hybrid_label.to_string(),
-                    requires_reboot: false,
+                    requires_reboot: !dgpu_attached,
                     confirmed_eco: live_eco,
                     hw_mux_ultimate: self.acpi.get_gpu_mux_ultimate(),
                 }
@@ -982,7 +988,12 @@ impl SpellbookBackend {
                 if want_eco && self.gpu_inventory.is_nvidia_gpu {
                     crate::nvml::shutdown_for_eco();
                 }
-                let r = if hw_eco != want_eco {
+                let mut dgpu_attached = true;
+                let needs_wake_check = !want_eco
+                    && self.gpu_inventory.is_nvidia_gpu
+                    && crate::system_info::query_nvidia_dgpu_power_state()
+                        == crate::system_info::DgpuPowerState::Absent;
+                let r = if hw_eco != want_eco || needs_wake_check {
                     let res = self.acpi.set_gpu_eco(want_eco);
                     for attempt in 0..5 {
                         std::thread::sleep(Duration::from_millis(300));
@@ -993,8 +1004,11 @@ impl SpellbookBackend {
                             let _ = self.acpi.set_gpu_eco(true);
                         }
                     }
-                    if !want_eco && self.gpu_inventory.is_nvidia_gpu {
-                        crate::nvml::resume_from_eco();
+                    if !want_eco {
+                        dgpu_attached = self.ensure_dgpu_present_after_wake();
+                        if self.gpu_inventory.is_nvidia_gpu {
+                            crate::nvml::resume_from_eco();
+                        }
                     }
                     res
                 } else {
@@ -1002,7 +1016,7 @@ impl SpellbookBackend {
                 };
                 let live_eco = self.acpi.get_gpu_eco();
                 append_log(&format!(
-                    "set_gpu_mode(Optimized): on_battery={want_eco}, acpi={r:?}, live_eco={live_eco:?}"
+                    "set_gpu_mode(Optimized): on_battery={want_eco}, acpi={r:?}, live_eco={live_eco:?}, dgpu_attached={dgpu_attached}"
                 ));
                 let mut cfg = self.config.lock().expect("config mutex poisoned");
                 cfg.gpu_mode = GpuMode::Optimized;
@@ -1013,13 +1027,15 @@ impl SpellbookBackend {
                     } else {
                         "Optimized armed (Battery) — close apps using the dGPU so Eco can power it off.".to_string()
                     }
+                } else if !dgpu_attached {
+                    "Optimized set (AC), but Windows still reports the NVIDIA dGPU disconnected (CM_PROB_PHANTOM) — restart Windows to re-attach it cleanly.".to_string()
                 } else {
                     "Optimized active — On AC Power: Hybrid Standard ready (auto-switches to Eco 3s after unplugging).".to_string()
                 };
                 GpuSwitchResult {
                     config: cfg.clone(),
                     message: msg,
-                    requires_reboot: false,
+                    requires_reboot: !want_eco && !dgpu_attached,
                     confirmed_eco: live_eco,
                     hw_mux_ultimate: self.acpi.get_gpu_mux_ultimate(),
                 }
@@ -1066,6 +1082,34 @@ impl SpellbookBackend {
                 }
             }
         }
+    }
+
+    /// After waking the discrete NVIDIA GPU from Eco mode, checks whether Windows PnP actually
+    /// re-attached the PCIe device. If it stayed phantom (`CM_PROB_PHANTOM`), triggers a native
+    /// `CM_Reenumerate_DevNode` hardware scan (and one retry) so it wakes cleanly without needing a reboot.
+    fn ensure_dgpu_present_after_wake(&self) -> bool {
+        if !self.gpu_inventory.is_nvidia_gpu {
+            return true;
+        }
+        use crate::system_info::{query_nvidia_dgpu_power_state, rescan_pnp_devices, DgpuPowerState};
+        if query_nvidia_dgpu_power_state() != DgpuPowerState::Absent {
+            return true;
+        }
+        append_log("NVIDIA dGPU still phantom after Eco wake — triggering Windows PnP hardware rescan");
+        let _ = rescan_pnp_devices();
+        std::thread::sleep(Duration::from_millis(800));
+        if query_nvidia_dgpu_power_state() != DgpuPowerState::Absent {
+            append_log("NVIDIA dGPU re-attached cleanly after PnP rescan");
+            return true;
+        }
+        // Second attempt: re-assert Eco OFF and rescan once more
+        let _ = self.acpi.set_gpu_eco(false);
+        std::thread::sleep(Duration::from_millis(450));
+        let _ = rescan_pnp_devices();
+        std::thread::sleep(Duration::from_millis(800));
+        let ok = query_nvidia_dgpu_power_state() != DgpuPowerState::Absent;
+        append_log(&format!("NVIDIA dGPU re-attach retry result: present={ok}"));
+        ok
     }
 
     pub fn set_gpu_mode(&self, mode: GpuMode) -> (SpellbookConfig, String) {
@@ -1633,6 +1677,8 @@ impl SpellbookBackend {
                 }
                 let r = self.acpi.set_gpu_eco(want_eco);
                 if !want_eco {
+                    std::thread::sleep(Duration::from_millis(450));
+                    let _ = self.ensure_dgpu_present_after_wake();
                     crate::nvml::resume_from_eco();
                 }
                 append_log(&format!(

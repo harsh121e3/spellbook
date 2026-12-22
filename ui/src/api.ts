@@ -670,16 +670,16 @@ export const api = {
   async checkAppUpdate(): Promise<AppUpdateInfo> {
     if (!isTauri()) {
       return {
-        current_version: "1.1.1",
-        latest_version: "1.1.1",
+        current_version: "1.1.2",
+        latest_version: "1.1.2",
         update_available: false,
-        release_name: "Spellbook v1.1.1",
+        release_name: "Spellbook v1.1.2",
         release_notes: "Up to date (preview mode).",
-        release_url: "https://github.com/harsh121e3/spellbook/releases/tag/v1.1.1",
-        asset_name: "Spellbook-v1.1.1-win64.exe",
+        release_url: "https://github.com/harsh121e3/spellbook/releases/tag/v1.1.2",
+        asset_name: "Spellbook-v1.1.2-win64.exe",
         download_url: null,
         asset_size_bytes: 11_980_000,
-        published_at: "2026-12-20",
+        published_at: "2026-12-22",
       };
     }
     return invoke<AppUpdateInfo>("check_app_update");

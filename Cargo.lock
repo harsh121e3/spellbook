@@ -3037,7 +3037,7 @@ dependencies = [
 
 [[package]]
 name = "spellbook"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "env_logger",
  "log",
@@ -3052,7 +3052,7 @@ dependencies = [
 
 [[package]]
 name = "spellbook-core"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "hidapi",
  "serde",
@@ -3064,7 +3064,7 @@ dependencies = [
 
 [[package]]
 name = "spellbook-hud"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "serde",
  "spellbook-core",

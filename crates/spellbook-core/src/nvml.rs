@@ -73,12 +73,14 @@ struct NvmlState {
     fns: Option<NvmlFns>,
     last_attempt: Option<Instant>,
     handle_missing_until: Option<Instant>,
+    idle_backoff_until: Option<Instant>,
 }
 
 static NVML: Mutex<NvmlState> = Mutex::new(NvmlState {
     fns: None,
     last_attempt: None,
     handle_missing_until: None,
+    idle_backoff_until: None,
 });
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -167,7 +169,9 @@ fn ensure_loaded<'a>(state: &'a mut NvmlState, force: bool) -> Option<&'a NvmlFn
 /// when shut down / re-initialized across live PCIe D3cold power cuts (e.g. unplugging AC).
 pub fn shutdown_for_eco() {
     if let Ok(mut state) = NVML.lock() {
-        state.handle_missing_until = Some(Instant::now() + Duration::from_secs(25));
+        let until = Instant::now() + Duration::from_secs(25);
+        state.handle_missing_until = Some(until);
+        state.idle_backoff_until = Some(until);
     }
 }
 
@@ -175,6 +179,14 @@ pub fn shutdown_for_eco() {
 pub fn resume_from_eco() {
     if let Ok(mut state) = NVML.lock() {
         state.handle_missing_until = Some(Instant::now() + Duration::from_secs(2));
+        state.idle_backoff_until = None;
+    }
+}
+
+/// Clears idle desktop backoff (e.g. when a fullscreen game starts or dGPU wakes into D0).
+pub fn clear_idle_backoff() {
+    if let Ok(mut state) = NVML.lock() {
+        state.idle_backoff_until = None;
     }
 }
 
@@ -221,12 +233,21 @@ pub fn apply_gpu_clock_cap(max_mhz: u32) -> Result<String, String> {
 }
 
 /// Polls NVIDIA GPU 0 temperature, utilization, real milliwatt power draw, and core/mem clocks.
-/// Never reloads `nvml.dll` repeatedly on failure; backs off cleanly if dGPU is sleeping/absent.
-pub fn sample_nvidia_gpu() -> NvmlSample {
+/// When `allow_frequent` is `false` (Hybrid Standard/Optimized on idle desktop), throttles polling
+/// behind an adaptive idle cooldown (`20s` when utilization <= 2%) so Spellbook never resets
+/// NVIDIA Optimus's ~5-second D3cold sleep timer and never causes a sleep <-> wake loop.
+pub fn sample_nvidia_gpu_guarded(allow_frequent: bool) -> NvmlSample {
     let Ok(mut state) = NVML.lock() else {
         return NvmlSample::default();
     };
     let now = Instant::now();
+    if !allow_frequent {
+        if let Some(until) = state.idle_backoff_until {
+            if now < until {
+                return NvmlSample::default();
+            }
+        }
+    }
     let Some(fns) = ensure_loaded(&mut state, false) else {
         return NvmlSample::default();
     };
@@ -234,7 +255,7 @@ pub fn sample_nvidia_gpu() -> NvmlSample {
     unsafe {
         let mut dev: *mut c_void = std::ptr::null_mut();
         if (fns.get_handle)(0, &mut dev) != 0 || dev.is_null() {
-            state.handle_missing_until = Some(now + Duration::from_secs(10));
+            state.handle_missing_until = Some(now + Duration::from_secs(15));
             return NvmlSample::default();
         }
 
@@ -279,6 +300,19 @@ pub fn sample_nvidia_gpu() -> NvmlSample {
             }
         });
 
+        if !allow_frequent {
+            let looks_idle = utilization_pct.unwrap_or(0.0) <= 2.0
+                && power_watts.unwrap_or(0.0) <= 15.0;
+            // Give NVIDIA Optimus >=20s of zero NVML polling when idle so it cleanly enters D3cold
+            state.idle_backoff_until = Some(
+                now + if looks_idle {
+                    Duration::from_secs(20)
+                } else {
+                    Duration::from_secs(3)
+                },
+            );
+        }
+
         NvmlSample {
             temp_c,
             utilization_pct,
@@ -289,9 +323,19 @@ pub fn sample_nvidia_gpu() -> NvmlSample {
     }
 }
 
+pub fn sample_nvidia_gpu() -> NvmlSample {
+    sample_nvidia_gpu_guarded(true)
+}
+
 /// Lists active Windows PIDs and VRAM usage (MB) currently holding NVIDIA GPU 0 awake.
-/// Used by the Eco Mode Helper so users can see & close apps blocking dGPU power-off.
+/// Zero-wake guarded: if Windows PnP reports the dGPU is already asleep (`D3`) or absent (`Eco`),
+/// returns empty immediately without touching `nvml.dll` so inspecting the Display tab never wakes it.
 pub fn list_nvidia_gpu_processes() -> Vec<(u32, u32)> {
+    match crate::system_info::query_nvidia_dgpu_power_state() {
+        crate::system_info::DgpuPowerState::Absent
+        | crate::system_info::DgpuPowerState::SleepingD3 => return Vec::new(),
+        _ => {}
+    }
     let Ok(mut state) = NVML.lock() else {
         return Vec::new();
     };

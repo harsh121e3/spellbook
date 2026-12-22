@@ -444,21 +444,41 @@ pub fn sample_telemetry(
     let (foreground_process, foreground_pid, is_fullscreen_active) = query_foreground_window_info();
     let hw_gpu_eco = acpi.get_gpu_eco();
     let hw_gpu_mux_ultimate = acpi.get_gpu_mux_ultimate();
+    let nv_pnp_state = if is_nvidia_gpu {
+        crate::system_info::query_nvidia_dgpu_power_state()
+    } else {
+        crate::system_info::DgpuPowerState::Unknown
+    };
+    let nv_sleeping_or_absent = matches!(
+        nv_pnp_state,
+        crate::system_info::DgpuPowerState::Absent | crate::system_info::DgpuPowerState::SleepingD3
+    );
     let dgpu_sleeping = hw_gpu_eco == Some(true)
         || gpu_mode == GpuMode::Eco
-        || (gpu_mode == GpuMode::Optimized && power_source == PowerSource::Battery);
-    // Read zero-wake ACPI GPU sensor first so we avoid polling nvml.dll when a Hybrid dGPU is asleep (D3cold)
-    let acpi_gpu_temp = if dgpu_sleeping {
-        None
+        || (gpu_mode == GpuMode::Optimized && power_source == PowerSource::Battery)
+        || nv_sleeping_or_absent;
+
+    // Zero-wake Hybrid telemetry:
+    // - When Windows PnP reports the NVIDIA dGPU is Absent (Eco/phantom) or in D3 sleep, skip
+    //   BOTH NVML and ACPI GPU temp polling completely so we never wake it or show phantom flickers.
+    // - When in D0 on idle desktop (non-fullscreen Hybrid), throttle NVML behind a 20s idle cooldown
+    //   so Spellbook never resets NVIDIA Optimus's ~5s D3cold sleep timer.
+    let (nv, acpi_gpu_temp) = if dgpu_sleeping {
+        if nv_sleeping_or_absent {
+            crate::nvml::clear_idle_backoff();
+        }
+        (crate::nvml::NvmlSample::default(), None)
+    } else if is_nvidia_gpu {
+        let allow_frequent = gpu_mode == GpuMode::Ultimate || is_fullscreen_active;
+        let nv_sample = crate::nvml::sample_nvidia_gpu_guarded(allow_frequent);
+        let fallback_temp = if nv_sample.temp_c.is_none() {
+            acpi.get_gpu_temp()
+        } else {
+            None
+        };
+        (nv_sample, fallback_temp)
     } else {
-        acpi.get_gpu_temp()
-    };
-    let hybrid_idle_asleep =
-        gpu_mode != GpuMode::Ultimate && !is_fullscreen_active && acpi_gpu_temp.is_none();
-    let nv = if dgpu_sleeping || !is_nvidia_gpu || hybrid_idle_asleep {
-        crate::nvml::NvmlSample::default()
-    } else {
-        crate::nvml::sample_nvidia_gpu()
+        (crate::nvml::NvmlSample::default(), acpi.get_gpu_temp())
     };
     let cpu_temp_c = acpi.get_cpu_temp();
     let gpu_temp_c = nv.temp_c.or(acpi_gpu_temp);
