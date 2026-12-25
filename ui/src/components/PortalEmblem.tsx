@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { CenterpieceMode, CustomEmblemAnim, CustomTheme, MageVariant, PerformanceMode, ThemeId } from "../types";
 import { AlabasterWyrmCrest } from "./AlabasterWyrmCrest";
+import { ArcaneSorceressMage } from "./ArcaneSorceressMage";
+import { AbyssalDeepCrest, CrimsonNocturneCrest, NeonRoninCrest } from "./MythicCrests";
 import { SpellbookMage, type MageMood } from "./SpellbookMage";
 
 interface PortalEmblemProps {
@@ -197,6 +199,10 @@ export function PortalEmblem({
 }: PortalEmblemProps) {
   const [burstCount, setBurstCount] = useState(0);
   const isWyrm = theme === "alabaster-wyrm" && !customTheme;
+  const isAbyss = theme === "abyssal-deep" && !customTheme;
+  const isVampire = theme === "crimson-nocturne" && !customTheme;
+  const isRonin = theme === "neon-ronin" && !customTheme;
+  const isMythicCrest = isWyrm || isAbyss || isVampire || isRonin;
   const isArcane = theme === "arcane" && !customTheme;
 
   const shape = customTheme
@@ -305,8 +311,8 @@ export function PortalEmblem({
           </div>
         )}
 
-        {/* 4-LAYER COUNTER-ROTATING CELESTIAL ASTROLABE HALO (skipped for Alabaster Wyrm which has its own Dragon Ring) */}
-        {!isWyrm && showRing && shape !== "none" && (
+        {/* 4-LAYER COUNTER-ROTATING CELESTIAL ASTROLABE HALO (skipped for mythic crest themes with bespoke rings) */}
+        {!isMythicCrest && showRing && shape !== "none" && (
           <svg
             className={`portal-emblem-svg emblem-svg-${anim}`}
             viewBox="0 0 240 240"
@@ -466,15 +472,32 @@ export function PortalEmblem({
           </svg>
         )}
 
-        {/* EXCLUSIVE ALABASTER WYRM WHITE DRAGON CREST OR MODULAR CODE-DRAWN MAGE */}
+        {/* BESPOKE SIGNATURE CENTERPIECES: DRAGON, ABYSS, VAMPIRE, RONIN, ARCANE WAIFU SORCERESS, OR MODULAR MAGE */}
         {isWyrm ? (
           <div style={{ position: "relative", zIndex: 2, width: "100%", height: "100%", display: "grid", placeItems: "center" }}>
-            <AlabasterWyrmCrest
-              mode={performanceMode}
+            <AlabasterWyrmCrest mode={performanceMode} loadPct={loadPct} fanRpm={fanRpm} size={252} onClick={handleCast} />
+          </div>
+        ) : isAbyss ? (
+          <div style={{ position: "relative", zIndex: 2, width: "100%", height: "100%", display: "grid", placeItems: "center" }}>
+            <AbyssalDeepCrest mode={performanceMode} loadPct={loadPct} fanRpm={fanRpm} size={244} onClick={handleCast} />
+          </div>
+        ) : isVampire ? (
+          <div style={{ position: "relative", zIndex: 2, width: "100%", height: "100%", display: "grid", placeItems: "center" }}>
+            <CrimsonNocturneCrest mode={performanceMode} loadPct={loadPct} fanRpm={fanRpm} size={248} onClick={handleCast} />
+          </div>
+        ) : isRonin ? (
+          <div style={{ position: "relative", zIndex: 2, width: "100%", height: "100%", display: "grid", placeItems: "center" }}>
+            <NeonRoninCrest mode={performanceMode} loadPct={loadPct} fanRpm={fanRpm} size={240} onClick={handleCast} />
+          </div>
+        ) : isArcane ? (
+          <div style={{ position: "relative", zIndex: 2, width: "96%", height: "96%" }}>
+            <ArcaneSorceressMage
+              mood={mageMood}
               loadPct={loadPct}
               fanRpm={fanRpm}
-              size={248}
-              onClick={handleCast}
+              soundEnabled={soundEnabled}
+              onBattery={onBattery}
+              onCast={handleCast}
             />
           </div>
         ) : showMage && (

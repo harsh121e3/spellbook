@@ -14,8 +14,8 @@
   --accent-glow: 0 0 24px rgba(188, 128, 255, 0.34);
   --radius-card: 14px;
   --radius-ctrl: 9px;
-  --font-display: 'Georgia', serif;
-  --font-body: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Google Sans', 'Plus Jakarta Sans', 'Segoe UI Variable', system-ui, sans-serif;
+  --font-body: 'Google Sans', 'Plus Jakarta Sans', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
 }
 
 * {
@@ -5233,4 +5233,295 @@ html[data-theme="alabaster-wyrm"] .status-pill.accent {
 @keyframes mageGlyphBlink {
   0%, 100% { opacity: 0.18; transform: translateY(2px); }
   45%, 65% { opacity: 0.95; transform: translateY(-4px); }
+}
+
+/* ==================== ARCANE WAIFU SORCERESS & MYTHIC CREST ANIMATIONS ==================== */
+.sorc-float-group {
+  animation: sorcFloat 3.6s ease-in-out infinite;
+}
+
+.sorc-serene .sorc-float-group {
+  animation-duration: 5.4s;
+}
+
+@keyframes sorcFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+.sorc-hair-sway {
+  animation: sorcHairWave 4.2s ease-in-out infinite;
+}
+
+@keyframes sorcHairWave {
+  0%, 100% { transform: skewX(0deg) scaleX(1); }
+  50% { transform: skewX(2.4deg) scaleX(1.02); }
+}
+
+.sorc-staff-group {
+  animation: sorcStaffFloat 3.8s ease-in-out infinite;
+  transition: filter 0.25s ease;
+}
+
+@keyframes sorcStaffFloat {
+  0%, 100% { transform: translate(208px, 146px) rotate(9deg); }
+  50% { transform: translate(208px, 138px) rotate(12deg); }
+}
+
+.sorc-casting .sorc-staff-group {
+  animation: sorcStaffCast 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  filter: drop-shadow(0 0 16px #34D399);
+}
+
+@keyframes sorcStaffCast {
+  0% { transform: translate(208px, 146px) rotate(9deg); }
+  30% { transform: translate(212px, 122px) rotate(-10deg) scale(1.07); }
+  65% { transform: translate(210px, 128px) rotate(-4deg) scale(1.04); }
+  100% { transform: translate(208px, 146px) rotate(9deg); }
+}
+
+.sorc-cast-circle {
+  animation: spinSlow var(--sorc-orbit-dur, 4s) linear infinite;
+}
+
+.sorc-casting .sorc-cast-circle {
+  animation-duration: 1.1s;
+}
+
+.mythic-float {
+  animation: sorcFloat 4s ease-in-out infinite;
+}
+
+/* ==================== UNIVERSAL LIGHT/DARK BUILT-IN THEME POLISH (ALL 8) ==================== */
+html[data-surface="light"] .select-input,
+html[data-surface="light"] .text-input {
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
+}
+
+html[data-theme="alabaster-wyrm"][data-surface="light"] .topbar,
+html[data-theme="alabaster-wyrm"][data-surface="light"] .card,
+html[data-theme="alabaster-wyrm"][data-surface="light"] .dock-card,
+html[data-theme="alabaster-wyrm"][data-surface="light"] .vital-card {
+  border-color: rgba(14, 116, 144, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(212, 175, 55, 0.22),
+    0 8px 24px rgba(14, 64, 96, 0.1);
+}
+
+html[data-theme="alabaster-wyrm"][data-surface="light"] .top-pill.active,
+html[data-theme="alabaster-wyrm"][data-surface="light"] .seg-btn.active,
+html[data-theme="alabaster-wyrm"][data-surface="light"] .dock-btn.active {
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.18), rgba(2, 132, 199, 0.14));
+  color: #0B2538;
+  border-color: rgba(14, 116, 144, 0.56);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 14px rgba(14, 116, 144, 0.16);
+}
+
+/* ABYSSAL DEEP: Translucent underwater refraction cards */
+html[data-theme="abyssal-deep"] .topbar,
+html[data-theme="abyssal-deep"] .card,
+html[data-theme="abyssal-deep"] .dock-card,
+html[data-theme="abyssal-deep"] .vital-card {
+  backdrop-filter: blur(20px) saturate(155%);
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+  box-shadow:
+    inset 0 1px 0 rgba(56, 232, 255, 0.26),
+    0 10px 28px rgba(2, 10, 20, 0.45);
+}
+
+html[data-theme="abyssal-deep"][data-surface="light"] .card,
+html[data-theme="abyssal-deep"][data-surface="light"] .dock-card,
+html[data-theme="abyssal-deep"][data-surface="light"] .vital-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 8px 22px rgba(2, 104, 152, 0.11);
+}
+
+/* CRIMSON NOCTURNE: Gothic velvet cards with blood-rose corner sheen */
+html[data-theme="crimson-nocturne"] .card,
+html[data-theme="crimson-nocturne"] .dock-card,
+html[data-theme="crimson-nocturne"] .vital-card {
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  box-shadow:
+    inset 0 1px 0 rgba(244, 63, 94, 0.28),
+    inset 0 -1px 0 rgba(234, 179, 8, 0.16),
+    0 10px 28px rgba(12, 2, 6, 0.54);
+}
+
+html[data-theme="crimson-nocturne"][data-surface="light"] .card,
+html[data-theme="crimson-nocturne"][data-surface="light"] .dock-card,
+html[data-theme="crimson-nocturne"][data-surface="light"] .vital-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 8px 22px rgba(159, 18, 57, 0.1);
+}
+
+/* NEON RONIN: Razor holographic edge sheen */
+html[data-theme="neon-ronin"] .card,
+html[data-theme="neon-ronin"] .dock-card,
+html[data-theme="neon-ronin"] .vital-card {
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  box-shadow:
+    inset 0 1px 0 rgba(0, 240, 255, 0.28),
+    inset 0 -1px 0 rgba(255, 42, 133, 0.18),
+    0 10px 28px rgba(4, 6, 18, 0.5);
+}
+
+html[data-theme="neon-ronin"][data-surface="light"] .card,
+html[data-theme="neon-ronin"][data-surface="light"] .dock-card,
+html[data-theme="neon-ronin"][data-surface="light"] .vital-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 8px 22px rgba(2, 132, 199, 0.1);
+}
+
+/* 4x2 Balanced Built-in Themes Grid */
+.builtin-themes-grid-8 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 11px;
+}
+
+@media (max-width: 960px) {
+  .builtin-themes-grid-8 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ==================== CINEMATIC GAME LAUNCH TRANSITION OVERLAY ==================== */
+.game-launch-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #060912;
+  cursor: pointer;
+  animation: gameLaunchFadeIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes gameLaunchFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.game-launch-bg {
+  position: absolute;
+  inset: -4%;
+  width: 108%;
+  height: 108%;
+  object-fit: cover;
+  filter: blur(8px) brightness(0.42) saturate(1.25);
+  animation: gameLaunchZoom 2.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes gameLaunchZoom {
+  0% { transform: scale(1.02); opacity: 0.4; }
+  100% { transform: scale(1.14); opacity: 0.92; }
+}
+
+.game-launch-scrim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 48%, rgba(8, 12, 24, 0.22) 0%, rgba(4, 7, 15, 0.92) 82%);
+}
+
+.game-launch-beam {
+  position: absolute;
+  inset: -15%;
+  background: linear-gradient(
+    115deg,
+    transparent 34%,
+    color-mix(in srgb, var(--accent) 26%, transparent) 49%,
+    color-mix(in srgb, var(--accent-2) 32%, transparent) 53%,
+    transparent 68%
+  );
+  transform: translateX(-115%);
+  animation: wyrmCrystalSweep 1.35s cubic-bezier(0.22, 1, 0.36, 1) 0.12s forwards;
+  pointer-events: none;
+}
+
+.game-launch-content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+  padding: 28px 36px;
+  max-width: 680px;
+  animation: gameLaunchRise 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes gameLaunchRise {
+  0% { opacity: 0; transform: translateY(22px) scale(0.92); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.game-launch-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 13px;
+  border-radius: 999px;
+  background: rgba(10, 15, 28, 0.72);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, rgba(255, 255, 255, 0.2));
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+.game-launch-logo {
+  max-width: min(440px, 76vw);
+  max-height: 140px;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 26px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 24px color-mix(in srgb, var(--accent) 45%, transparent));
+}
+
+.game-launch-title {
+  font-family: var(--font-display);
+  font-size: clamp(28px, 4.4vw, 46px);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #FFFFFF;
+  text-shadow: 0 4px 28px rgba(0, 0, 0, 0.9), 0 0 28px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.game-launch-bar-track {
+  width: min(320px, 68vw);
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.game-launch-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  box-shadow: 0 0 14px var(--accent);
+  animation: gameLaunchProgress 1.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes gameLaunchProgress {
+  0% { width: 6%; }
+  75% { width: 88%; }
+  100% { width: 100%; }
+}
+
+.game-launch-sub {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: rgba(226, 232, 240, 0.82);
+  text-transform: uppercase;
 }

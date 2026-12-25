@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api } from "../api";
 import { AlabasterWyrmCrest } from "../components/AlabasterWyrmCrest";
+import { AbyssalDeepCrest, CrimsonNocturneCrest, NeonRoninCrest } from "../components/MythicCrests";
 import { formatPerfLabel } from "../themeLore";
-import { applyThemeToDocument } from "../themes";
+import { applyThemeToDocument, loadSavedAppearance } from "../themes";
 import type { HardwareCapabilities, SpellbookConfig, TelemetrySnapshot } from "../types";
 
 export function FloatingHudStrip() {
@@ -24,13 +25,13 @@ export function FloatingHudStrip() {
       setConfig(c);
       setCaps(cap);
       setTel(t);
-      applyThemeToDocument(c.theme, c.custom_accent_hex, cap.windows_accent_hex, undefined, c.custom_themes);
+      applyThemeToDocument(c.theme, c.custom_accent_hex, cap.windows_accent_hex, loadSavedAppearance(), c.custom_themes);
     });
     const unsubTel = api.subscribeTelemetry((s) => active && setTel(s));
     const unsubCfg = api.subscribeConfig((c) => {
       if (!active) return;
       setConfig(c);
-      applyThemeToDocument(c.theme, c.custom_accent_hex, winAccentRef.current, undefined, c.custom_themes);
+      applyThemeToDocument(c.theme, c.custom_accent_hex, winAccentRef.current, loadSavedAppearance(), c.custom_themes);
     });
     return () => {
       active = false;
@@ -88,6 +89,9 @@ export function FloatingHudStrip() {
 
   const hud = config.hud;
   const isWyrm = config.theme === "alabaster-wyrm";
+  const isAbyss = config.theme === "abyssal-deep";
+  const isVampire = config.theme === "crimson-nocturne";
+  const isRonin = config.theme === "neon-ronin";
   const isArcane = config.theme === "arcane";
   const arcaneModeGlow =
     tel.performance_mode === "turbo"
@@ -173,8 +177,8 @@ export function FloatingHudStrip() {
           overflow: "hidden",
         }}
       >
-        {/* Alabaster Wyrm centered mini White Dragon Crest + frost glow */}
-        {isWyrm && (
+        {/* Bespoke Centered Mini Crests on HUD Strip */}
+        {(isWyrm || isAbyss || isVampire || isRonin) && (
           <div
             style={{
               position: "absolute",
@@ -186,7 +190,10 @@ export function FloatingHudStrip() {
               zIndex: 0,
             }}
           >
-            <AlabasterWyrmCrest mode={tel.performance_mode} loadPct={wyrmLoad} fanRpm={wyrmRpm} size={102} compact />
+            {isWyrm && <AlabasterWyrmCrest mode={tel.performance_mode} loadPct={wyrmLoad} fanRpm={wyrmRpm} size={102} compact />}
+            {isAbyss && <AbyssalDeepCrest mode={tel.performance_mode} loadPct={wyrmLoad} fanRpm={wyrmRpm} size={96} compact />}
+            {isVampire && <CrimsonNocturneCrest mode={tel.performance_mode} loadPct={wyrmLoad} fanRpm={wyrmRpm} size={100} compact />}
+            {isRonin && <NeonRoninCrest mode={tel.performance_mode} loadPct={wyrmLoad} fanRpm={wyrmRpm} size={96} compact />}
           </div>
         )}
         {/* Arcane centered emblem & curling mini vine accents */}

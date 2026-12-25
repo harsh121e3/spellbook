@@ -24,8 +24,14 @@ const MINIMAL_LORE: ThemeLore = {
 
 const BUILTIN_LORE: Record<string, Partial<ThemeLore>> = {
   arcane: {
-    badge: "Spellbook Arcane",
-    tagline: "Direct ASUS ATKACPI hardware control",
+    badge: "Arcane Enchantress · Living Vines",
+    tagline: "High-fantasy spellcraft woven with living mana",
+    perfLabels: {
+      silent: "Meditation",
+      balanced: "Channel",
+      turbo: "Overdrive",
+      custom: "Grimoire",
+    },
   },
   "alabaster-wyrm": {
     badge: "Alabaster Wyrm · Frost Sovereign",
@@ -50,12 +56,81 @@ const BUILTIN_LORE: Record<string, Partial<ThemeLore>> = {
       light: "RUNIC KEYS",
     },
   },
-  "liquid-glass": { badge: "Liquid Glass · Dark" },
-  "liquid-glass-light": { badge: "Liquid Glass · Light" },
-  material: { badge: "Material You" },
-  system: { badge: "Windows Adaptive" },
-  dark: { badge: "Minimal Dark" },
-  light: { badge: "Minimal Light" },
+  "abyssal-deep": {
+    badge: "Abyssal Deep · Leviathan Tide",
+    tagline: "Bioluminescent ocean trench & crystal reef acoustics",
+    perfLabels: {
+      silent: "Drift",
+      balanced: "Current",
+      turbo: "Maelstrom",
+      custom: "Abyssal",
+    },
+    gpuLabels: {
+      eco: "Calm",
+      standard: "Tidal",
+      optimized: "Riptide",
+      ultimate: "Abyss MUX",
+    },
+    dockTitles: {
+      power: "TIDAL CURRENT",
+      gpu: "HYDRO CORE",
+      display: "REEF OPTICS",
+      battery: "PRESSURE CELL",
+      light: "BIOLUME KEYS",
+    },
+  },
+  "crimson-nocturne": {
+    badge: "Crimson Nocturne · Blood Sovereign",
+    tagline: "Aristocratic gothic blood-moon court & nocturnal fangs",
+    perfLabels: {
+      silent: "Slumber",
+      balanced: "Prowl",
+      turbo: "Bloodlust",
+      custom: "Covenant",
+    },
+    gpuLabels: {
+      eco: "Coffin",
+      standard: "Dusk",
+      optimized: "Eclipse",
+      ultimate: "Crimson MUX",
+    },
+    dockTitles: {
+      power: "NOCTURNE RITE",
+      gpu: "VEIN ROUTING",
+      display: "BLOOD MOON",
+      battery: "CHALICE SEAL",
+      light: "VELVET KEYS",
+    },
+  },
+  "neon-ronin": {
+    badge: "Neon Ronin · Cyber Protocol",
+    tagline: "Razor holographic synthwave edge & high-precision steel",
+    perfLabels: {
+      silent: "Stealth",
+      balanced: "Overclock",
+      turbo: "Hyperdrive",
+      custom: "Ronin",
+    },
+    gpuLabels: {
+      eco: "Ghost",
+      standard: "Hybrid",
+      optimized: "Auto-Sync",
+      ultimate: "Direct MUX",
+    },
+    dockTitles: {
+      power: "DRIVE PROTOCOL",
+      gpu: "NEURAL GPU",
+      display: "OPTIC VISOR",
+      battery: "CELL CORE",
+      light: "NEON DECK",
+    },
+  },
+  "liquid-glass": { badge: "Liquid Glass · Refraction" },
+  "liquid-glass-light": { badge: "Liquid Glass · Crystal" },
+  material: { badge: "Material You · Dynamic" },
+  system: { badge: "Classic · Adaptive" },
+  dark: { badge: "Classic · Obsidian" },
+  light: { badge: "Classic · Daylight" },
 };
 
 export function getThemeLore(theme: ThemeId, customThemes?: CustomTheme[]): ThemeLore {

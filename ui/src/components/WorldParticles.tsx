@@ -18,6 +18,9 @@ interface Particle {
 function resolveParticleKind(theme: ThemeId, customTheme?: CustomTheme): CustomParticleKind {
   if (customTheme) return customTheme.particles || "none";
   if (theme === "alabaster-wyrm") return "frost-scales";
+  if (theme === "abyssal-deep") return "bubbles";
+  if (theme === "crimson-nocturne") return "petals";
+  if (theme === "neon-ronin") return "data";
   if (theme === "arcane") return "arcane";
   if (theme === "liquid-glass" || theme === "liquid-glass-light") return "glass";
   return "none";
@@ -43,7 +46,17 @@ export function WorldParticles({
   const kind = resolveParticleKind(theme, customTheme);
   const density =
     customTheme?.particle_density ??
-    (kind === "frost-scales" ? 42 : kind === "rain" ? 36 : kind === "glass" ? 10 : 22);
+    (kind === "frost-scales"
+      ? 42
+      : kind === "bubbles"
+        ? 34
+        : kind === "petals"
+          ? 28
+          : kind === "rain" || kind === "data"
+            ? 32
+            : kind === "glass"
+              ? 12
+              : 24);
   const speedMul = Math.max(0.2, Math.min(3, (customTheme?.particle_speed ?? 100) / 100));
 
   useEffect(() => {
@@ -75,19 +88,27 @@ export function WorldParticles({
       vy:
         (kind === "rain"
           ? 7.5 + Math.random() * 4.5
-          : kind === "embers" || kind === "sparks" || kind === "arcane"
-            ? -(0.4 + Math.random() * 1.1)
-            : kind === "ash"
-              ? 0.35 + Math.random() * 0.7
-              : 0.4 + Math.random() * 0.7) * speedMul,
+          : kind === "bubbles"
+            ? -(0.55 + Math.random() * 1.15)
+            : kind === "petals"
+              ? 0.45 + Math.random() * 0.75
+              : kind === "embers" || kind === "sparks" || kind === "arcane"
+                ? -(0.4 + Math.random() * 1.1)
+                : kind === "ash"
+                  ? 0.35 + Math.random() * 0.7
+                  : 0.4 + Math.random() * 0.7) * speedMul,
       size:
         kind === "glass"
           ? 18 + Math.random() * 28
-          : kind === "rain"
-            ? 14 + Math.random() * 14
-            : kind === "frost-scales"
-              ? 2.2 + Math.random() * 4.2
-              : 1.5 + Math.random() * 2.8,
+          : kind === "bubbles"
+            ? 2.8 + Math.random() * 6.5
+            : kind === "petals"
+              ? 3.8 + Math.random() * 4.5
+              : kind === "rain"
+                ? 14 + Math.random() * 14
+                : kind === "frost-scales"
+                  ? 2.2 + Math.random() * 4.2
+                  : 1.5 + Math.random() * 2.8,
       alpha:
         kind === "glass"
           ? 0.06 + Math.random() * 0.06
@@ -145,6 +166,14 @@ export function WorldParticles({
           }
           p.x += p.vx;
           p.y += p.vy;
+        } else if (kind === "bubbles") {
+          const tideBoost = isApexSurge ? 2.1 : isSoaringSwirl ? 1.25 : 0.75;
+          p.x += Math.sin(p.phase * 1.2) * 0.65 * speedMul;
+          p.y += p.vy * tideBoost;
+        } else if (kind === "petals") {
+          const wind = isApexSurge ? 1.8 : isSoaringSwirl ? 1.1 : 0.65;
+          p.x += (Math.sin(p.phase) * 0.95 + 0.35) * wind * speedMul;
+          p.y += p.vy * wind;
         } else {
           p.x += p.vx + (kind === "fireflies" || kind === "ash" ? Math.sin(p.phase) * 0.4 : 0);
           p.y += p.vy;
@@ -239,6 +268,35 @@ export function WorldParticles({
           ctx.fillStyle = grad;
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (kind === "bubbles") {
+          // Glossy bioluminescent deep-sea bubbles with specular droplet crescent
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.1;
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 6;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = color;
+          ctx.globalAlpha *= 0.25;
+          ctx.fill();
+          ctx.globalAlpha = Math.min(0.95, p.alpha * 1.4);
+          ctx.fillStyle = "#FFFFFF";
+          ctx.beginPath();
+          ctx.arc(p.x - p.size * 0.32, p.y - p.size * 0.32, Math.max(0.8, p.size * 0.22), 0, Math.PI * 2);
+          ctx.fill();
+        } else if (kind === "petals") {
+          // Fluttering gothic crimson rose petals & moonlit gold dust
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.scale(1, 0.55 + 0.45 * Math.abs(Math.sin(p.phase)));
+          const petalCol = p.kindIdx === 2 ? accent2 : accent;
+          ctx.fillStyle = petalCol;
+          ctx.shadowColor = petalCol;
+          ctx.shadowBlur = 6;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.size * 1.15, p.size * 0.62, 0, 0, Math.PI * 2);
           ctx.fill();
         } else if (kind === "arcane") {
           // Living enchanted spore/mana motes + rotating glyph diamonds reacting to mode!

@@ -26,9 +26,9 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
-    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, REG_DWORD, REG_SZ,
-    REG_VALUE_TYPE,
+    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
+    RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE,
+    KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
 };
 use windows::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW, TerminateProcess,
@@ -1166,25 +1166,133 @@ pub fn scan_installed_games() -> Vec<InstalledGame> {
     results
 }
 
-/// Launches a game executable directly via Windows ShellExecute / Process spawn.
+/// Resolves a Windows `.lnk` shortcut to `(target_path, arguments, working_dir)` via `WScript.Shell`.
+fn resolve_lnk_shortcut(lnk_path: &str) -> Option<(String, String, String)> {
+    let escaped = lnk_path.replace('\'', "''");
+    let script = format!(
+        "$s = (New-Object -ComObject WScript.Shell).CreateShortcut('{escaped}'); Write-Output ($s.TargetPath + '|' + $s.Arguments + '|' + $s.WorkingDirectory)"
+    );
+    let out = Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command", &script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    let line = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let mut parts = line.splitn(3, '|');
+    let target = parts.next()?.trim().to_string();
+    let args = parts.next().unwrap_or("").trim().to_string();
+    let workdir = parts.next().unwrap_or("").trim().to_string();
+    if target.is_empty() {
+        None
+    } else {
+        Some((target, args, workdir))
+    }
+}
+
+/// Registers an executable for Windows 10/11 High-Performance GPU (`GpuPreference=2;`) in
+/// `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` so Hybrid/Optimus runs games on the
+/// discrete NVIDIA/AMD GPU instead of defaulting to integrated graphics.
+pub fn ensure_high_perf_gpu_preference(exe_or_lnk_path: &str) {
+    let trimmed = exe_or_lnk_path.trim().trim_matches('"');
+    if trimmed.is_empty() {
+        return;
+    }
+    let resolved = if trimmed.to_ascii_lowercase().ends_with(".lnk") {
+        resolve_lnk_shortcut(trimmed)
+            .map(|(t, _, _)| t)
+            .unwrap_or_default()
+    } else {
+        trimmed.to_string()
+    };
+    if !resolved.to_ascii_lowercase().ends_with(".exe") || !std::path::Path::new(&resolved).exists() {
+        return;
+    }
+    let canonical = std::fs::canonicalize(&resolved)
+        .ok()
+        .and_then(|p| p.to_str().map(|s| s.trim_start_matches(r"\\?\").to_string()))
+        .unwrap_or(resolved);
+    let key_path = w!(r"Software\Microsoft\DirectX\UserGpuPreferences");
+    let name_w: Vec<u16> = canonical.encode_utf16().chain(std::iter::once(0)).collect();
+    let val_w: Vec<u16> = "GpuPreference=2;\0".encode_utf16().collect();
+    unsafe {
+        let mut hkey = HKEY::default();
+        if RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            key_path,
+            Some(0),
+            None,
+            REG_OPTION_NON_VOLATILE,
+            KEY_WRITE,
+            None,
+            &mut hkey,
+            None,
+        )
+        .is_ok()
+        {
+            let bytes = std::slice::from_raw_parts(val_w.as_ptr() as *const u8, val_w.len() * 2);
+            let _ = RegSetValueExW(hkey, PCWSTR(name_w.as_ptr()), Some(0), REG_SZ, Some(bytes));
+            let _ = RegCloseKey(hkey);
+        }
+    }
+}
+
+/// Launches a game executable or `.lnk`/`.url` shortcut directly (resolving `.lnk` target,
+/// arguments & working directory so Windows never pops open a folder/file menu).
 pub fn launch_game_exe(exe_path: &str) -> Result<(), String> {
     let trimmed = exe_path.trim().trim_matches('"');
     let p = std::path::Path::new(trimmed);
     if !p.exists() {
         return Err(format!("Game executable not found: {trimmed}"));
     }
+    if p.is_dir() {
+        return Err(format!("Expected a game .exe file, got folder: {trimmed}"));
+    }
     let ext = p
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if ext == "lnk" || ext == "url" {
-        return Command::new("explorer.exe")
-            .arg(p)
+
+    if ext == "lnk" {
+        if let Some((target, args, workdir)) = resolve_lnk_shortcut(trimmed) {
+            let tp = std::path::Path::new(&target);
+            if tp.exists() && !tp.is_dir() {
+                ensure_high_perf_gpu_preference(&target);
+                let mut cmd = Command::new(tp);
+                if !workdir.is_empty() && std::path::Path::new(&workdir).is_dir() {
+                    cmd.current_dir(&workdir);
+                } else if let Some(dir) = tp.parent() {
+                    cmd.current_dir(dir);
+                }
+                if !args.is_empty() {
+                    cmd.raw_arg(&args);
+                }
+                if cmd.spawn().is_ok() {
+                    return Ok(());
+                }
+            }
+        }
+        // Fallback: Start-Process launches the shortcut target directly without opening Explorer
+        let escaped = trimmed.replace('\'', "''");
+        return Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command", &format!("Start-Process -FilePath '{escaped}'")])
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map(|_| ())
             .map_err(|e| format!("Failed to launch shortcut {trimmed}: {e}"));
     }
+
+    if ext == "url" {
+        let escaped = trimmed.replace('\'', "''");
+        return Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command", &format!("Start-Process -FilePath '{escaped}'")])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("Failed to launch shortcut {trimmed}: {e}"));
+    }
+
+    ensure_high_perf_gpu_preference(trimmed);
     let mut cmd = Command::new(p);
     if let Some(dir) = p.parent() {
         cmd.current_dir(dir);
@@ -1192,13 +1300,19 @@ pub fn launch_game_exe(exe_path: &str) -> Result<(), String> {
     match cmd.spawn() {
         Ok(_) => Ok(()),
         Err(_) => {
-            // Fallback via Windows Shell (handles games with elevation manifests / .bat / custom launchers)
-            let mut shell = Command::new("cmd.exe");
-            if let Some(dir) = p.parent() {
-                shell.current_dir(dir);
-            }
-            shell
-                .args(["/C", "start", "", trimmed])
+            // Fallback via PowerShell Start-Process (handles games with elevation manifests / .bat)
+            let escaped = trimmed.replace('\'', "''");
+            let work = p
+                .parent()
+                .and_then(|d| d.to_str())
+                .map(|d| format!(" -WorkingDirectory '{}'", d.replace('\'', "''")))
+                .unwrap_or_default();
+            Command::new("powershell.exe")
+                .args([
+                    "-NoProfile",
+                    "-Command",
+                    &format!("Start-Process -FilePath '{escaped}'{work}"),
+                ])
                 .creation_flags(CREATE_NO_WINDOW)
                 .spawn()
                 .map(|_| ())
@@ -1530,7 +1644,11 @@ type FnCmGetIdListW = unsafe extern "system" fn(*const u16, *mut u16, u32, u32) 
 type FnCmLocateDevNodeW = unsafe extern "system" fn(*mut u32, *const u16, u32) -> u32;
 type FnCmGetDevNodePropW =
     unsafe extern "system" fn(u32, *const DevPropKey, *mut u32, *mut u8, *mut u32, u32) -> u32;
+type FnCmGetDevNodeStatus = unsafe extern "system" fn(*mut u32, *mut u32, u32, u32) -> u32;
 type FnCmReenumerateDevNode = unsafe extern "system" fn(u32, u32) -> u32;
+
+const DN_STARTED: u32 = 0x0000_0008;
+const CM_LOCATE_DEVNODE_PHANTOM: u32 = 0x0000_0001;
 
 struct CfgMgr32Fns {
     _module: HMODULE,
@@ -1538,6 +1656,7 @@ struct CfgMgr32Fns {
     get_id_list: FnCmGetIdListW,
     locate_devnode: FnCmLocateDevNodeW,
     get_devnode_prop: FnCmGetDevNodePropW,
+    get_devnode_status: FnCmGetDevNodeStatus,
     reenumerate_devnode: FnCmReenumerateDevNode,
 }
 
@@ -1554,6 +1673,7 @@ fn cfgmgr32() -> Option<&'static CfgMgr32Fns> {
             let get_id_list = GetProcAddress(module, s!("CM_Get_Device_ID_ListW"))?;
             let locate_devnode = GetProcAddress(module, s!("CM_Locate_DevNodeW"))?;
             let get_devnode_prop = GetProcAddress(module, s!("CM_Get_DevNode_PropertyW"))?;
+            let get_devnode_status = GetProcAddress(module, s!("CM_Get_DevNode_Status"))?;
             let reenumerate_devnode = GetProcAddress(module, s!("CM_Reenumerate_DevNode"))?;
             Some(CfgMgr32Fns {
                 _module: module,
@@ -1561,6 +1681,7 @@ fn cfgmgr32() -> Option<&'static CfgMgr32Fns> {
                 get_id_list: std::mem::transmute(get_id_list),
                 locate_devnode: std::mem::transmute(locate_devnode),
                 get_devnode_prop: std::mem::transmute(get_devnode_prop),
+                get_devnode_status: std::mem::transmute(get_devnode_status),
                 reenumerate_devnode: std::mem::transmute(reenumerate_devnode),
             })
         })
@@ -1668,6 +1789,112 @@ pub fn rescan_pnp_devices() -> bool {
         }
         (cm.reenumerate_devnode)(root, CM_REENUMERATE_NORMAL) == CR_SUCCESS
     }
+}
+
+/// Inspects the kernel PnP status of the NVIDIA discrete GPU (`PCI\VEN_10DE...`):
+/// returns `(instance_id, is_started_and_healthy, problem_code)`.
+/// Unlike a simple presence check, this also catches disabled (`CM_PROB_DISABLED=22`) or
+/// failed-start (`CM_PROB_FAILED_START=43`) dGPUs after waking from Eco mode.
+pub fn query_nvidia_dgpu_pnp_status() -> (Option<String>, bool, u32) {
+    let Some(cm) = cfgmgr32() else {
+        return (None, false, 0);
+    };
+    let display_class: Vec<u16> = "{4d36e968-e325-11ce-bfc1-08002be10318}\0"
+        .encode_utf16()
+        .collect();
+    unsafe {
+        // First look among PRESENT devices, then fall back to ALL display devices (catches phantom/disabled)
+        for flags in [
+            CM_GETIDLIST_FILTER_CLASS | CM_GETIDLIST_FILTER_PRESENT,
+            CM_GETIDLIST_FILTER_CLASS,
+        ] {
+            let mut needed: u32 = 0;
+            if (cm.get_id_list_size)(&mut needed, display_class.as_ptr(), flags) != CR_SUCCESS
+                || needed == 0
+            {
+                continue;
+            }
+            let mut buf = vec![0u16; needed as usize + 2];
+            if (cm.get_id_list)(display_class.as_ptr(), buf.as_mut_ptr(), buf.len() as u32, flags)
+                != CR_SUCCESS
+            {
+                continue;
+            }
+            let mut start = 0usize;
+            while start < buf.len() {
+                let end = buf[start..].iter().position(|&c| c == 0).unwrap_or(0);
+                if end == 0 {
+                    break;
+                }
+                let slice = &buf[start..start + end];
+                let id = String::from_utf16_lossy(slice);
+                if id.to_ascii_uppercase().starts_with("PCI\\VEN_10DE") {
+                    let mut z = slice.to_vec();
+                    z.push(0);
+                    let mut devinst: u32 = 0;
+                    if (cm.locate_devnode)(&mut devinst, z.as_ptr(), CM_LOCATE_DEVNODE_NORMAL)
+                        == CR_SUCCESS
+                    {
+                        let mut status: u32 = 0;
+                        let mut problem: u32 = 0;
+                        if (cm.get_devnode_status)(&mut status, &mut problem, devinst, 0)
+                            == CR_SUCCESS
+                        {
+                            let healthy = (status & DN_STARTED) != 0 && problem == 0;
+                            return (Some(id), healthy, problem);
+                        }
+                    } else if (cm.locate_devnode)(&mut devinst, z.as_ptr(), CM_LOCATE_DEVNODE_PHANTOM)
+                        == CR_SUCCESS
+                    {
+                        return (Some(id), false, 45 /* CM_PROB_PHANTOM */);
+                    }
+                    return (Some(id), false, 45);
+                }
+                start += end + 1;
+            }
+        }
+    }
+    (None, false, 45)
+}
+
+/// Actively re-scans, enables, and restarts a stalled/disabled NVIDIA discrete GPU PnP device node
+/// after waking from Eco mode (matching G-Helper's `RestartGPU` recovery).
+pub fn recover_nvidia_dgpu_pnp() -> bool {
+    let (_, healthy0, _) = query_nvidia_dgpu_pnp_status();
+    if healthy0 {
+        return true;
+    }
+    let _ = rescan_pnp_devices();
+    let _ = Command::new("pnputil.exe")
+        .args(["/scan-devices"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    std::thread::sleep(std::time::Duration::from_millis(650));
+
+    let (inst_opt, healthy1, problem1) = query_nvidia_dgpu_pnp_status();
+    if healthy1 {
+        return true;
+    }
+    if let Some(inst) = inst_opt {
+        if problem1 == 22 {
+            let _ = Command::new("pnputil.exe")
+                .args(["/enable-device", &inst])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+        } else {
+            let _ = Command::new("pnputil.exe")
+                .args(["/enable-device", &inst])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+            let _ = Command::new("pnputil.exe")
+                .args(["/restart-device", &inst])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(850));
+    }
+    let (_, healthy2, _) = query_nvidia_dgpu_pnp_status();
+    healthy2
 }
 
 /// Safely terminates a user-space process holding the dGPU awake (refuses critical Windows processes).

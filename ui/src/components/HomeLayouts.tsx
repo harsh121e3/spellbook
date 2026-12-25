@@ -32,6 +32,8 @@ import type {
   TelemetrySnapshot,
 } from "../types";
 import { AlabasterWyrmCrest } from "./AlabasterWyrmCrest";
+import { ArcaneSorceressMage } from "./ArcaneSorceressMage";
+import { AbyssalDeepCrest, CrimsonNocturneCrest, NeonRoninCrest } from "./MythicCrests";
 import { SpellbookMage, type MageMood } from "./SpellbookMage";
 import { HomeVitalsDeck } from "./HomeVitalsDeck";
 import { TempHistoryChart } from "./TempHistoryChart";
@@ -92,11 +94,10 @@ export interface HomeLayoutSharedProps {
  *   Luminous Filled Brightness Track, 10-Segment Battery Cap Meter, Live RGB Aura Strip)
  */
 export function GHelperFocusHome(p: HomeLayoutSharedProps) {
-  const { config, caps, tel, activeProfile, lore, activeCustomTheme } = p;
+  const { config, caps, tel, activeProfile, lore } = p;
   const gpuSleeping = tel.hw_gpu_eco === true || config.gpu_mode === "eco";
   const shortModel = caps.device_model.replace(/^ASUS\s+/i, "");
   const hudLabel = !config.hud.enabled ? "Off" : config.hud.game_only ? "Auto" : "On";
-  const showMage = (activeCustomTheme?.centerpiece_mode ?? "mage-ring") !== "emblem";
   const batPct = Math.max(0, Math.min(100, tel.battery_percent ?? 80));
   const activeCap = config.charge_once_to_100 ? 100 : config.charge_limit_percent;
   const maxFanRpm = Math.max(tel.cpu_fan_rpm ?? 0, tel.gpu_fan_rpm ?? 0);
@@ -155,51 +156,7 @@ export function GHelperFocusHome(p: HomeLayoutSharedProps) {
         <aside className="card focus-monolith">
           <div className="focus-pedestal">
             <div className="focus-pedestal-halo" />
-            {config.theme === "alabaster-wyrm" && !activeCustomTheme ? (
-              <AlabasterWyrmCrest
-                mode={config.performance_mode}
-                loadPct={Math.max(p.cpuPct, p.gpuPct)}
-                fanRpm={maxFanRpm}
-                size={134}
-              />
-            ) : showMage ? (
-              <SpellbookMage
-                variant={activeCustomTheme?.mage_variant ?? "classic"}
-                hairStyle={activeCustomTheme?.mage_hair_style}
-                hairHex={activeCustomTheme?.mage_hair_hex}
-                headgear={activeCustomTheme?.mage_headgear}
-                backFx={activeCustomTheme?.mage_back_fx}
-                weapon={activeCustomTheme?.mage_weapon}
-                faceMark={activeCustomTheme?.mage_face_mark}
-                eyeLeftHex={activeCustomTheme?.mage_eye_left_hex}
-                eyeRightHex={activeCustomTheme?.mage_eye_right_hex}
-                cloakHex={activeCustomTheme?.mage_cloak_hex}
-                trimHex={activeCustomTheme?.mage_trim_hex}
-                familiar={activeCustomTheme?.mage_familiar}
-                expression={activeCustomTheme?.mage_expression}
-                overdriveEnabled={activeCustomTheme?.mage_overdrive_enabled}
-                overdriveHeadgear={activeCustomTheme?.mage_overdrive_headgear}
-                overdriveBackFx={activeCustomTheme?.mage_overdrive_back_fx}
-                overdriveWeapon={activeCustomTheme?.mage_overdrive_weapon}
-                overdriveFaceMark={activeCustomTheme?.mage_overdrive_face_mark}
-                overdriveEyeHex={activeCustomTheme?.mage_overdrive_eye_hex}
-                mood={p.mageMood}
-                loadPct={Math.max(p.cpuPct, p.gpuPct)}
-                fanRpm={maxFanRpm}
-                soundEnabled={config.startup_sound}
-                onBattery={tel.power_source === "battery"}
-                arcaneEnchanted={config.theme === "arcane" && !activeCustomTheme}
-                size={132}
-              />
-            ) : p.activeEmblemUrl ? (
-              <img
-                src={p.activeEmblemUrl}
-                alt=""
-                style={{ width: 108, height: 108, objectFit: "cover", borderRadius: "50%", position: "relative", zIndex: 1 }}
-              />
-            ) : (
-              <Cpu size={44} style={{ color: "var(--accent)", position: "relative", zIndex: 1 }} />
-            )}
+            <div style={{ position: "relative", zIndex: 1 }}>{renderMageOrEmblem(p, 134)}</div>
             <div className="focus-pedestal-badge">
               <span>{lore.perfLabels[config.performance_mode]}</span>
               <span style={{ opacity: 0.45 }}>·</span>
@@ -649,16 +606,33 @@ export function GHelperFocusHome(p: HomeLayoutSharedProps) {
 
 function renderMageOrEmblem(p: HomeLayoutSharedProps, size: number) {
   const ct = p.activeCustomTheme;
-  if (p.config.theme === "alabaster-wyrm" && !ct) {
-    return (
-      <AlabasterWyrmCrest
-        mode={p.config.performance_mode}
-        loadPct={Math.max(p.cpuPct, p.gpuPct)}
-        fanRpm={Math.max(p.tel.cpu_fan_rpm ?? 0, p.tel.gpu_fan_rpm ?? 0)}
-        size={size}
-        compact={size < 100}
-      />
-    );
+  const loadPct = Math.max(p.cpuPct, p.gpuPct);
+  const fanRpm = Math.max(p.tel.cpu_fan_rpm ?? 0, p.tel.gpu_fan_rpm ?? 0);
+  if (!ct) {
+    if (p.config.theme === "alabaster-wyrm") {
+      return <AlabasterWyrmCrest mode={p.config.performance_mode} loadPct={loadPct} fanRpm={fanRpm} size={size} compact={size < 100} />;
+    }
+    if (p.config.theme === "abyssal-deep") {
+      return <AbyssalDeepCrest mode={p.config.performance_mode} loadPct={loadPct} fanRpm={fanRpm} size={size} compact={size < 100} />;
+    }
+    if (p.config.theme === "crimson-nocturne") {
+      return <CrimsonNocturneCrest mode={p.config.performance_mode} loadPct={loadPct} fanRpm={fanRpm} size={size} compact={size < 100} />;
+    }
+    if (p.config.theme === "neon-ronin") {
+      return <NeonRoninCrest mode={p.config.performance_mode} loadPct={loadPct} fanRpm={fanRpm} size={size} compact={size < 100} />;
+    }
+    if (p.config.theme === "arcane") {
+      return (
+        <ArcaneSorceressMage
+          mood={p.mageMood}
+          loadPct={loadPct}
+          fanRpm={fanRpm}
+          soundEnabled={p.config.startup_sound}
+          onBattery={p.tel.power_source === "battery"}
+          size={size}
+        />
+      );
+    }
   }
   const showMage = (ct?.centerpiece_mode ?? "mage-ring") !== "emblem";
   if (showMage) {

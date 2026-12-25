@@ -35,6 +35,43 @@ export interface ThemeDef {
 export type SurfaceAppearance = "system" | "dark" | "light";
 export type StartupThemeMode = "keep" | "shuffle-saved" | "fresh-random";
 
+const GOOGLE_SANS_STACK = "'Google Sans', 'Plus Jakarta Sans', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif";
+
+export type VampireFontStyle = "gothic" | "royal" | "velvet" | "sans";
+
+const VAMPIRE_FONT_KEY = "spellbook_vampire_font_v1";
+
+export function loadVampireFont(): VampireFontStyle {
+  try {
+    const raw = window.localStorage.getItem(VAMPIRE_FONT_KEY);
+    if (raw === "gothic" || raw === "royal" || raw === "velvet" || raw === "sans") return raw;
+  } catch {
+    // ignore
+  }
+  return "gothic";
+}
+
+export function saveVampireFont(font: VampireFontStyle) {
+  try {
+    window.localStorage.setItem(VAMPIRE_FONT_KEY, font);
+  } catch {
+    // ignore
+  }
+}
+
+export function vampireFontStack(font: VampireFontStyle): string {
+  switch (font) {
+    case "gothic":
+      return "'UnifrakturMaguntia', 'Old English Text MT', 'Cinzel Decorative', Georgia, serif";
+    case "royal":
+      return "'Cinzel Decorative', 'Cinzel', Georgia, serif";
+    case "velvet":
+      return "'Cormorant Garamond', Georgia, serif";
+    case "sans":
+      return GOOGLE_SANS_STACK;
+  }
+}
+
 export interface WyrmOverrides {
   pearlHex: string;
   cyanHex: string;
@@ -140,7 +177,7 @@ export const THEMES: ThemeDef[] = [
       "--accent-glow": "0 0 18px rgba(110, 168, 255, 0.22)",
       "--radius-card": "14px",
       "--radius-ctrl": "10px",
-      "--font-display": "'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif",
+      "--font-display": GOOGLE_SANS_STACK,
     },
   },
   {
@@ -168,7 +205,7 @@ export const THEMES: ThemeDef[] = [
       "--accent-glow": "0 2px 14px rgba(37, 99, 235, 0.16)",
       "--radius-card": "14px",
       "--radius-ctrl": "10px",
-      "--font-display": "'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif",
+      "--font-display": GOOGLE_SANS_STACK,
     },
   },
   {
@@ -196,7 +233,7 @@ export const THEMES: ThemeDef[] = [
       "--accent-glow": "0 0 20px rgba(122, 174, 255, 0.24)",
       "--radius-card": "14px",
       "--radius-ctrl": "10px",
-      "--font-display": "'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif",
+      "--font-display": GOOGLE_SANS_STACK,
     },
   },
   {
@@ -224,7 +261,7 @@ export const THEMES: ThemeDef[] = [
       "--accent-glow": "0 0 20px rgba(122, 174, 255, 0.24)",
       "--radius-card": "16px",
       "--radius-ctrl": "12px",
-      "--font-display": "'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif",
+      "--font-display": GOOGLE_SANS_STACK,
     },
   },
   {
@@ -252,7 +289,7 @@ export const THEMES: ThemeDef[] = [
       "--accent-glow": "0 0 26px rgba(168, 220, 255, 0.3)",
       "--radius-card": "20px",
       "--radius-ctrl": "12px",
-      "--font-display": "'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif",
+      "--font-display": GOOGLE_SANS_STACK,
     },
   },
   {
@@ -280,7 +317,7 @@ export const THEMES: ThemeDef[] = [
       "--accent-glow": "0 4px 20px rgba(29, 107, 255, 0.2)",
       "--radius-card": "20px",
       "--radius-ctrl": "12px",
-      "--font-display": "'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif",
+      "--font-display": GOOGLE_SANS_STACK,
     },
   },
   {
@@ -314,9 +351,9 @@ export const THEMES: ThemeDef[] = [
   {
     id: "alabaster-wyrm",
     name: "Alabaster Wyrm",
-    subtitle: "Exclusive White Fantasy Dragon",
+    subtitle: "White Fantasy Dragon · Frost Engine",
     category: "signature",
-    previewGradient: "linear-gradient(135deg, #0A1018 0%, #152333 52%, #244058 84%, #7AD7F055 100%)",
+    previewGradient: "linear-gradient(135deg, #0A1018 0%, #152333 52%, #244058 84%, #7AD7F066 100%)",
     accent: "#E8F4FF",
     secondary: "#7AD7F0",
     emblemPath: "M16,3 L22,9 L29,7 L25,16 L28,23 L16,29 L4,23 L7,16 L3,7 L10,9 Z",
@@ -340,7 +377,105 @@ export const THEMES: ThemeDef[] = [
       "--font-display": "'Cinzel', 'Georgia', 'Segoe UI Variable', serif",
     },
   },
+  {
+    id: "abyssal-deep",
+    name: "Abyssal Deep",
+    subtitle: "Bioluminescent Trench & Ocean Caustics",
+    category: "signature",
+    previewGradient: "linear-gradient(135deg, #03111E 0%, #072942 52%, #0C4A6E 85%, #38E8FF66 100%)",
+    accent: "#38E8FF",
+    secondary: "#2DD4BF",
+    emblemPath: "M16,3 V28 M9,9 L16,3 L23,9 M6,16 Q16,22 26,16",
+    vars: {
+      "--bg-app": "radial-gradient(circle at 50% 6%, rgba(56, 232, 255, 0.22) 0%, #072136 45%, #030D17 100%)",
+      "--bg-bar": "rgba(4, 16, 28, 0.86)",
+      "--bg-card": "rgba(8, 29, 48, 0.74)",
+      "--bg-card-hover": "rgba(12, 42, 68, 0.86)",
+      "--bg-sunken": "rgba(3, 14, 24, 0.84)",
+      "--border-subtle": "rgba(56, 232, 255, 0.18)",
+      "--border-strong": "rgba(56, 232, 255, 0.54)",
+      "--text-primary": "#EBFBFF",
+      "--text-secondary": "#A7D8E8",
+      "--text-muted": "#679EB4",
+      "--accent": "#38E8FF",
+      "--accent-2": "#2DD4BF",
+      "--accent-glow": "0 0 24px rgba(56, 232, 255, 0.30)",
+      "--radius-card": "16px",
+      "--radius-ctrl": "11px",
+      "--font-display": GOOGLE_SANS_STACK,
+    },
+  },
+  {
+    id: "crimson-nocturne",
+    name: "Crimson Nocturne",
+    subtitle: "Vampire Blood Moon & Gothic Court",
+    category: "signature",
+    previewGradient: "linear-gradient(135deg, #100409 0%, #2A0815 52%, #520E24 85%, #F43F5E66 100%)",
+    accent: "#F43F5E",
+    secondary: "#EAB308",
+    emblemPath: "M16,4 A10,10 0 1 0 24,22 A7,7 0 1 1 16,4 Z M10,18 L16,27 L22,18",
+    vars: {
+      "--bg-app": "radial-gradient(circle at 50% 10%, rgba(244, 63, 94, 0.20) 0%, #1F0710 46%, #0B0306 100%)",
+      "--bg-bar": "rgba(18, 5, 11, 0.90)",
+      "--bg-card": "rgba(31, 9, 18, 0.78)",
+      "--bg-card-hover": "rgba(46, 14, 27, 0.90)",
+      "--bg-sunken": "rgba(14, 4, 8, 0.88)",
+      "--border-subtle": "rgba(244, 63, 94, 0.20)",
+      "--border-strong": "rgba(244, 63, 94, 0.56)",
+      "--text-primary": "#FFF1F4",
+      "--text-secondary": "#E5BAC6",
+      "--text-muted": "#A97585",
+      "--accent": "#F43F5E",
+      "--accent-2": "#EAB308",
+      "--accent-glow": "0 0 26px rgba(244, 63, 94, 0.34)",
+      "--radius-card": "13px",
+      "--radius-ctrl": "9px",
+      "--font-display": "'Cinzel', 'Georgia', 'Times New Roman', serif",
+    },
+  },
+  {
+    id: "neon-ronin",
+    name: "Neon Ronin",
+    subtitle: "Cyber-Tokyo Synthwave & Holo Blade",
+    category: "signature",
+    previewGradient: "linear-gradient(135deg, #070917 0%, #111834 50%, #2B1038 82%, #00F0FF66 100%)",
+    accent: "#00F0FF",
+    secondary: "#FF2A85",
+    emblemPath: "M6,26 L26,6 M11,6 H26 V21 M6,12 L12,18",
+    vars: {
+      "--bg-app": "radial-gradient(circle at 22% 14%, rgba(0, 240, 255, 0.16) 0%, transparent 45%), radial-gradient(circle at 82% 84%, rgba(255, 42, 133, 0.16) 0%, transparent 48%), linear-gradient(145deg, #070915 0%, #0E1328 100%)",
+      "--bg-bar": "rgba(9, 12, 26, 0.90)",
+      "--bg-card": "rgba(14, 19, 38, 0.78)",
+      "--bg-card-hover": "rgba(21, 28, 54, 0.90)",
+      "--bg-sunken": "rgba(7, 9, 20, 0.88)",
+      "--border-subtle": "rgba(0, 240, 255, 0.18)",
+      "--border-strong": "rgba(0, 240, 255, 0.58)",
+      "--text-primary": "#F0FAFF",
+      "--text-secondary": "#B6D2EA",
+      "--text-muted": "#7290B4",
+      "--accent": "#00F0FF",
+      "--accent-2": "#FF2A85",
+      "--accent-glow": "0 0 24px rgba(0, 240, 255, 0.30)",
+      "--radius-card": "10px",
+      "--radius-ctrl": "7px",
+      "--font-display": "'Orbitron', 'Bahnschrift', 'Google Sans', sans-serif",
+    },
+  },
 ];
+
+export function resolveThemeIsLight(
+  themeId: ThemeId,
+  surfaceAppearance?: SurfaceAppearance,
+  customThemes?: CustomTheme[],
+): boolean {
+  const ct = findCustomTheme(themeId, customThemes);
+  if (ct) return ct.mode === "light";
+  if (themeId === "light" || themeId === "liquid-glass-light") return true;
+  if (themeId === "dark") return false;
+  if (surfaceAppearance === "light") return true;
+  if (surfaceAppearance === "dark") return false;
+  return resolveSystemPrefersLight();
+}
 
 export function resolveSystemPrefersLight(): boolean {
   return (
@@ -511,8 +646,17 @@ export function applyThemeToDocument(
   const def = THEMES.find((t) => t.id === themeId) ?? THEMES[0];
   let resolvedLight = def.id === "light" || def.id === "liquid-glass-light";
   if (def.id === "system") {
-    resolvedLight = resolveSystemPrefersLight();
-  } else if ((def.id === "material" || def.id === "arcane") && surfaceAppearance) {
+    resolvedLight =
+      surfaceAppearance === "light"
+        ? true
+        : surfaceAppearance === "dark"
+          ? false
+          : resolveSystemPrefersLight();
+  } else if (def.id === "dark") {
+    resolvedLight = surfaceAppearance === "light" || (surfaceAppearance === "system" && resolveSystemPrefersLight());
+  } else if (def.id === "light") {
+    resolvedLight = surfaceAppearance !== "dark" && !(surfaceAppearance === "system" && !resolveSystemPrefersLight());
+  } else if (surfaceAppearance) {
     resolvedLight =
       surfaceAppearance === "light" ||
       (surfaceAppearance === "system" && resolveSystemPrefersLight());
@@ -523,16 +667,22 @@ export function applyThemeToDocument(
   root.style.colorScheme = resolvedLight ? "light" : "dark";
 
   const baseVars: Record<string, string> =
-    def.id === "system" && resolvedLight
+    (def.id === "system" || def.id === "dark") && resolvedLight
       ? { ...(THEMES.find((t) => t.id === "light") ?? def).vars }
-      : { ...def.vars };
+      : def.id === "light" && !resolvedLight
+        ? { ...(THEMES.find((t) => t.id === "dark") ?? def).vars }
+        : def.id === "liquid-glass" && resolvedLight
+          ? { ...(THEMES.find((t) => t.id === "liquid-glass-light") ?? def).vars }
+          : def.id === "liquid-glass-light" && !resolvedLight
+            ? { ...(THEMES.find((t) => t.id === "liquid-glass") ?? def).vars }
+            : { ...def.vars };
 
   if (def.id === "arcane" && resolvedLight) {
-    baseVars["--bg-app"] = "radial-gradient(circle at 50% 14%, #EFE8FF 0%, #F7F4FF 52%, #EAE3FA 100%)";
+    baseVars["--bg-app"] = "radial-gradient(circle at 50% 14%, #EFE6FF 0%, #F9F6FF 52%, #EAE2FA 100%)";
     baseVars["--bg-bar"] = "rgba(255, 255, 255, 0.90)";
     baseVars["--bg-card"] = "rgba(255, 255, 255, 0.88)";
     baseVars["--bg-card-hover"] = "#FFFFFF";
-    baseVars["--bg-sunken"] = "#EDE8F9";
+    baseVars["--bg-sunken"] = "#EFEAF9";
     baseVars["--border-subtle"] = "rgba(124, 58, 237, 0.16)";
     baseVars["--border-strong"] = "rgba(124, 58, 237, 0.44)";
     baseVars["--text-primary"] = "#1A1033";
@@ -541,6 +691,58 @@ export function applyThemeToDocument(
     baseVars["--accent"] = "#7C3AED";
     baseVars["--accent-2"] = "#0D9488";
     baseVars["--accent-glow"] = "0 4px 20px rgba(124, 58, 237, 0.18)";
+  }
+
+  if (def.id === "abyssal-deep" && resolvedLight) {
+    baseVars["--bg-app"] = "radial-gradient(circle at 50% 8%, #C6F3FA 0%, #ECFAFD 48%, #D6F1F8 100%)";
+    baseVars["--bg-bar"] = "rgba(255, 255, 255, 0.88)";
+    baseVars["--bg-card"] = "rgba(255, 255, 255, 0.82)";
+    baseVars["--bg-card-hover"] = "rgba(255, 255, 255, 0.96)";
+    baseVars["--bg-sunken"] = "#DFF3F8";
+    baseVars["--border-subtle"] = "rgba(2, 132, 199, 0.18)";
+    baseVars["--border-strong"] = "rgba(2, 132, 199, 0.48)";
+    baseVars["--text-primary"] = "#072638";
+    baseVars["--text-secondary"] = "#23536B";
+    baseVars["--text-muted"] = "#4E7B91";
+    baseVars["--accent"] = "#0284C7";
+    baseVars["--accent-2"] = "#0D9488";
+    baseVars["--accent-glow"] = "0 4px 20px rgba(2, 132, 199, 0.20)";
+  }
+
+  if (def.id === "crimson-nocturne") {
+    baseVars["--font-display"] = vampireFontStack(loadVampireFont());
+  }
+
+  if (def.id === "crimson-nocturne" && resolvedLight) {
+    baseVars["--bg-app"] = "radial-gradient(circle at 50% 10%, #FBE2E9 0%, #FDF6F8 52%, #F3DFE6 100%)";
+    baseVars["--bg-bar"] = "rgba(255, 250, 252, 0.92)";
+    baseVars["--bg-card"] = "rgba(255, 255, 255, 0.88)";
+    baseVars["--bg-card-hover"] = "#FFFFFF";
+    baseVars["--bg-sunken"] = "#F6E7EC";
+    baseVars["--border-subtle"] = "rgba(190, 18, 60, 0.16)";
+    baseVars["--border-strong"] = "rgba(190, 18, 60, 0.48)";
+    baseVars["--text-primary"] = "#260912";
+    baseVars["--text-secondary"] = "#5E2B3B";
+    baseVars["--text-muted"] = "#8C596A";
+    baseVars["--accent"] = "#BE123C";
+    baseVars["--accent-2"] = "#B45309";
+    baseVars["--accent-glow"] = "0 4px 20px rgba(190, 18, 60, 0.18)";
+  }
+
+  if (def.id === "neon-ronin" && resolvedLight) {
+    baseVars["--bg-app"] = "radial-gradient(circle at 20% 12%, rgba(2, 132, 199, 0.16) 0%, transparent 45%), radial-gradient(circle at 82% 84%, rgba(219, 39, 119, 0.14) 0%, transparent 48%), linear-gradient(145deg, #F3F8FD 0%, #E7EEF8 100%)";
+    baseVars["--bg-bar"] = "rgba(255, 255, 255, 0.90)";
+    baseVars["--bg-card"] = "rgba(255, 255, 255, 0.86)";
+    baseVars["--bg-card-hover"] = "#FFFFFF";
+    baseVars["--bg-sunken"] = "#E6EFF8";
+    baseVars["--border-subtle"] = "rgba(2, 132, 199, 0.18)";
+    baseVars["--border-strong"] = "rgba(2, 132, 199, 0.50)";
+    baseVars["--text-primary"] = "#0C182B";
+    baseVars["--text-secondary"] = "#334C6B";
+    baseVars["--text-muted"] = "#5E7896";
+    baseVars["--accent"] = "#0284C7";
+    baseVars["--accent-2"] = "#DB2777";
+    baseVars["--accent-glow"] = "0 4px 20px rgba(2, 132, 199, 0.20)";
   }
 
   if (def.id === "material" && resolvedLight) {
@@ -573,13 +775,31 @@ export function applyThemeToDocument(
 
   if (def.id === "alabaster-wyrm") {
     const ov = loadWyrmOverrides();
-    baseVars["--accent"] = ov.pearlHex;
-    baseVars["--accent-2"] = ov.cyanHex;
-    baseVars["--wyrm-gold"] = ov.goldHex;
-    baseVars["--border-subtle"] = rgba(ov.pearlHex, 0.18);
-    baseVars["--border-strong"] = rgba(ov.cyanHex, 0.56);
-    baseVars["--accent-glow"] = `0 0 24px ${rgba(ov.cyanHex, 0.30)}, 0 0 12px ${rgba(ov.pearlHex, 0.18)}`;
-    baseVars["--bg-app"] = `radial-gradient(circle at 50% 10%, ${rgba(ov.cyanHex, 0.18)} 0%, #152333 44%, #0A1018 100%)`;
+    if (resolvedLight) {
+      // Ivory Frost Cathedral Light Mode for Alabaster Wyrm
+      baseVars["--bg-app"] = "radial-gradient(circle at 50% 8%, #D8EEF9 0%, #F2F8FC 48%, #E4EEF6 100%)";
+      baseVars["--bg-bar"] = "rgba(255, 255, 255, 0.90)";
+      baseVars["--bg-card"] = "rgba(255, 255, 255, 0.84)";
+      baseVars["--bg-card-hover"] = "#FFFFFF";
+      baseVars["--bg-sunken"] = "#E3EFF8";
+      baseVars["--border-subtle"] = "rgba(14, 116, 144, 0.18)";
+      baseVars["--border-strong"] = "rgba(14, 116, 144, 0.48)";
+      baseVars["--text-primary"] = "#0D1E2E";
+      baseVars["--text-secondary"] = "#2C4C66";
+      baseVars["--text-muted"] = "#56758F";
+      baseVars["--accent"] = "#0E7490";
+      baseVars["--accent-2"] = "#0284C7";
+      baseVars["--wyrm-gold"] = ov.goldHex;
+      baseVars["--accent-glow"] = "0 4px 20px rgba(14, 116, 144, 0.18)";
+    } else {
+      baseVars["--accent"] = ov.pearlHex;
+      baseVars["--accent-2"] = ov.cyanHex;
+      baseVars["--wyrm-gold"] = ov.goldHex;
+      baseVars["--border-subtle"] = rgba(ov.pearlHex, 0.18);
+      baseVars["--border-strong"] = rgba(ov.cyanHex, 0.56);
+      baseVars["--accent-glow"] = `0 0 24px ${rgba(ov.cyanHex, 0.30)}, 0 0 12px ${rgba(ov.pearlHex, 0.18)}`;
+      baseVars["--bg-app"] = `radial-gradient(circle at 50% 10%, ${rgba(ov.cyanHex, 0.18)} 0%, #152333 44%, #0A1018 100%)`;
+    }
   }
 
   for (const [k, v] of Object.entries(baseVars)) {

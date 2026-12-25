@@ -5,8 +5,11 @@ export type BuiltinThemeId =
   | "material"
   | "liquid-glass"
   | "liquid-glass-light"
+  | "neon-ronin"
   | "arcane"
-  | "alabaster-wyrm";
+  | "alabaster-wyrm"
+  | "abyssal-deep"
+  | "crimson-nocturne";
 
 export type HomeLayout = "classic" | "focus" | "grimoire" | "cyber";
 
@@ -23,7 +26,9 @@ export type CustomParticleKind =
   | "fireflies"
   | "data"
   | "glass"
-  | "frost-scales";
+  | "frost-scales"
+  | "bubbles"
+  | "petals";
 export type CustomBatteryStyle = "standard" | "potion" | "core" | "minimal";
 export type CustomFontStyle = "sans" | "geometric" | "serif" | "mono";
 export type CustomEmblemShape = "ring" | "hex" | "shield" | "diamond" | "star" | "none";

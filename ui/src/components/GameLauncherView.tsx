@@ -136,6 +136,7 @@ export function GameLauncherView({
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [showHiddenDrawer, setShowHiddenDrawer] = useState(false);
   const [launchingKey, setLaunchingKey] = useState<string | null>(null);
+  const [launchSplash, setLaunchSplash] = useState<UnifiedGameCard | null>(null);
 
   const hiddenSet = useMemo(
     () => new Set((config.automation.hidden_games ?? []).map((x) => x.toLowerCase())),
@@ -238,10 +239,16 @@ export function GameLauncherView({
     await onUpsertAppRule({ ...buildBaseRule(card), ...patch });
   };
 
-  const handlePlayCard = async (card: UnifiedGameCard) => {
+  const handlePlayCard = async (card: UnifiedGameCard, allowBrowsePrompt = true) => {
     let launchPath = card.exe_path;
     if (!launchPath) {
-      // Existing custom .exe card had no stored full path — let user link it once and immediately play!
+      if (!allowBrowsePrompt) {
+        // Double-clicking an unlinked custom card opens Configure instead of ambushing with an OS file dialog
+        setSelectedExe(card.exe_name);
+        setEditingExe(card.exe_name);
+        onSetGameRuleMsg(`Link the .exe path for "${card.name}" once in Configure to launch directly on double-click.`);
+        return;
+      }
       const picked = await api.browseGameExe();
       if (!picked) {
         onSetGameRuleMsg(`Pick the .exe file for "${card.name}" to enable 1-click Play.`);
@@ -250,14 +257,20 @@ export function GameLauncherView({
       launchPath = picked;
       await updateCardRule(card, { exe_path: picked });
     }
+    setSelectedExe(card.exe_name);
     setLaunchingKey(card.key);
+    setLaunchSplash(card);
     onSetGameRuleMsg(`Launching ${card.name}…`);
     try {
       await api.launchGame(launchPath);
     } catch (err) {
+      setLaunchSplash(null);
       onSetGameRuleMsg(String(err));
     } finally {
-      window.setTimeout(() => setLaunchingKey(null), 1200);
+      window.setTimeout(() => setLaunchingKey(null), 1400);
+      window.setTimeout(() => {
+        setLaunchSplash((cur) => (cur?.key === card.key ? null : cur));
+      }, 2150);
     }
   };
 
@@ -336,6 +349,45 @@ export function GameLauncherView({
 
   return (
     <div className="launcher-root">
+      {/* CINEMATIC GAME LAUNCH TRANSITION OVERLAY */}
+      {launchSplash && (
+        <div
+          className="game-launch-overlay"
+          onClick={() => setLaunchSplash(null)}
+          role="status"
+          aria-live="polite"
+        >
+          {(launchSplash.hero_data_url || launchSplash.cover_data_url) && (
+            <img
+              className="game-launch-bg"
+              src={launchSplash.hero_data_url ?? launchSplash.cover_data_url ?? ""}
+              alt=""
+            />
+          )}
+          <div className="game-launch-scrim" />
+          <div className="game-launch-beam" />
+          <div className="game-launch-content">
+            <div className="game-launch-kicker">
+              {renderLauncherGlyph(launchSplash.source, 14)}
+              <span>LAUNCHING GAME · HIGH-PERF GPU READY</span>
+            </div>
+            {launchSplash.logo_data_url ? (
+              <img className="game-launch-logo" src={launchSplash.logo_data_url} alt={launchSplash.name} />
+            ) : (
+              <div className="game-launch-title">{launchSplash.name}</div>
+            )}
+            <div className="game-launch-bar-track">
+              <div className="game-launch-bar-fill" />
+            </div>
+            <div className="game-launch-sub">
+              {launchSplash.rule
+                ? `${launchSplash.rule.mode.toUpperCase()} BOOST${launchSplash.rule.refresh_rate_hz ? ` · ${launchSplash.rule.refresh_rate_hz} Hz` : ""}`
+                : "Starting executable…"}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* CLEAN LAUNCHER TOP TOOLBAR */}
       <div className="launcher-topbar">
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -713,7 +765,10 @@ export function GameLauncherView({
                   className={`launcher-card ${isSelected ? "selected" : ""} ${isLive ? "live" : ""}`}
                   onMouseEnter={() => setSelectedExe(card.exe_name)}
                   onClick={() => setSelectedExe(card.exe_name)}
-                  onDoubleClick={() => void handlePlayCard(card)}
+                  onDoubleClick={(e) => {
+                    if ((e.target as HTMLElement).closest("button")) return;
+                    void handlePlayCard(card, false);
+                  }}
                 >
                   <div className="launcher-card-media" style={{ background: bannerGradient(card.source) }}>
                     {posterImg ? (

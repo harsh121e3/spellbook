@@ -1,9 +1,11 @@
 import type { CustomTheme, ThemeId } from "../types";
+import { resolveThemeIsLight, type SurfaceAppearance } from "../themes";
 
 interface ThemeBackdropProps {
   theme: ThemeId;
   customTheme?: CustomTheme;
   wallpaperUrl?: string | null;
+  surfaceAppearance?: SurfaceAppearance;
 }
 
 function patternStyleFor(customTheme?: CustomTheme): React.CSSProperties | null {
@@ -44,13 +46,12 @@ function patternStyleFor(customTheme?: CustomTheme): React.CSSProperties | null 
   }
 }
 
-export function ThemeBackdrop({ theme, customTheme, wallpaperUrl }: ThemeBackdropProps) {
+export function ThemeBackdrop({ theme, customTheme, wallpaperUrl, surfaceAppearance }: ThemeBackdropProps) {
   const showCustomWallpaper = Boolean(customTheme && wallpaperUrl);
   const opacity = customTheme ? Math.max(0, Math.min(0.65, customTheme.wallpaper_opacity / 100)) : 0;
   const blurPx = customTheme ? Math.max(0, Math.min(24, customTheme.wallpaper_blur)) : 0;
   const patStyle = patternStyleFor(customTheme);
-  const isLightMode =
-    theme === "light" || theme === "liquid-glass-light" || customTheme?.mode === "light";
+  const isLightMode = resolveThemeIsLight(theme, surfaceAppearance, customTheme ? [customTheme] : undefined);
 
   return (
     <div
@@ -160,6 +161,49 @@ export function ThemeBackdrop({ theme, customTheme, wallpaperUrl }: ThemeBackdro
             <polygon points="600,734 606,720 600,708 594,720" fill="var(--accent-2)" fillOpacity="0.28" />
           </g>
         )}
+        {theme === "abyssal-deep" && !customTheme && (
+          <g fill="none">
+            {/* Underwater sunlit caustic light rays descending from ocean surface */}
+            <polygon points="180,0 320,0 480,760 260,760" fill="var(--accent)" fillOpacity={isLightMode ? "0.09" : "0.06"} />
+            <polygon points="560,0 690,0 820,760 620,760" fill="var(--accent-2)" fillOpacity={isLightMode ? "0.08" : "0.05"} />
+            <polygon points="880,0 1010,0 1120,760 940,760" fill="var(--accent)" fillOpacity={isLightMode ? "0.07" : "0.045"} />
+            {/* Flowing abyssal ocean current contours */}
+            <path d="M-40,560 Q280,480 600,560 T1240,540" stroke="var(--accent)" strokeOpacity={isLightMode ? "0.2" : "0.14"} strokeWidth="1.5" />
+            <path d="M-40,620 Q320,540 640,620 T1240,600" stroke="var(--accent-2)" strokeOpacity={isLightMode ? "0.18" : "0.12"} strokeWidth="1.2" strokeDasharray="10 10" />
+            <circle cx="600" cy="340" r="300" stroke="var(--accent)" strokeOpacity="0.1" strokeDasharray="18 14" />
+          </g>
+        )}
+
+        {theme === "crimson-nocturne" && !customTheme && (
+          <g fill="none">
+            {/* Gothic Blood-Moon Halo & Cathedral Pointed Arch Silhouette */}
+            <circle cx="600" cy="240" r="210" fill="var(--accent)" fillOpacity={isLightMode ? "0.06" : "0.08"} />
+            <circle cx="600" cy="240" r="240" stroke="var(--accent)" strokeOpacity={isLightMode ? "0.18" : "0.22"} strokeWidth="1.2" strokeDasharray="16 10" />
+            <path
+              d="M340,760 L340,340 Q340,120 600,40 Q860,120 860,340 L860,760"
+              stroke="var(--accent-2)"
+              strokeOpacity={isLightMode ? "0.18" : "0.14"}
+              strokeWidth="1.5"
+            />
+            <path
+              d="M40,110 Q140,70 210,160 M1160,110 Q1060,70 990,160"
+              stroke="var(--accent)"
+              strokeOpacity="0.18"
+              strokeWidth="1.3"
+            />
+          </g>
+        )}
+
+        {theme === "neon-ronin" && !customTheme && (
+          <g fill="none">
+            {/* Synthwave Cyber Horizon Grid & Diagonal Laser Vectors */}
+            <path d="M0,540 H1200 M0,590 H1200 M0,655 H1200 M0,730 H1200" stroke="var(--accent)" strokeOpacity={isLightMode ? "0.14" : "0.12"} strokeWidth="1" />
+            <path d="M600,480 L80,760 M600,480 L340,760 M600,480 L600,760 M600,480 L860,760 M600,480 L1120,760" stroke="var(--accent-2)" strokeOpacity={isLightMode ? "0.12" : "0.11"} strokeWidth="1" />
+            <line x1="0" y1="160" x2="260" y2="0" stroke="var(--accent)" strokeOpacity="0.2" strokeWidth="1.4" />
+            <line x1="1200" y1="160" x2="940" y2="0" stroke="var(--accent-2)" strokeOpacity="0.2" strokeWidth="1.4" />
+          </g>
+        )}
+
         {(theme === "arcane" || customTheme) && (
           <g fill="none" stroke="var(--accent)" strokeOpacity={isLightMode ? "0.1" : "0.14"}>
             <circle cx="1080" cy="120" r="240" strokeDasharray="8 12" />

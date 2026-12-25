@@ -12,7 +12,6 @@ import {
   Flame,
   FolderOpen,
   Gamepad2,
-  Globe,
   HardDrive,
   Home,
   Keyboard,
@@ -30,7 +29,6 @@ import {
   Power,
   RefreshCw,
   RotateCcw,
-  Search,
   Server,
   Settings,
   ShieldCheck,
@@ -77,13 +75,16 @@ import {
   generateRandomCustomTheme,
   loadSavedAppearance,
   loadStartupThemeMode,
+  loadVampireFont,
   loadWyrmOverrides,
   resolveSystemPrefersLight,
   saveAppearance,
   saveStartupThemeMode,
+  saveVampireFont,
   saveWyrmOverrides,
   type StartupThemeMode,
   type SurfaceAppearance,
+  type VampireFontStyle,
   type WyrmOverrides,
 } from "./themes";
 import { formatPerfLabel, getThemeLore } from "./themeLore";
@@ -94,7 +95,6 @@ import type {
   AsusUpdatesReport,
   AuraConfig,
   AuraMode,
-  CommunityThemeEntry,
   CustomTheme,
   FanChannel,
   FanCurve,
@@ -223,6 +223,7 @@ export function App() {
   const startupThemeModeRef = useRef<StartupThemeMode>(startupThemeMode);
   startupThemeModeRef.current = startupThemeMode;
   const [wyrmOverrides, setWyrmOverrides] = useState<WyrmOverrides>(() => loadWyrmOverrides());
+  const [vampireFont, setVampireFont] = useState<VampireFontStyle>(() => loadVampireFont());
   const [wyrmSweepActive, setWyrmSweepActive] = useState(false);
   const [arcaneBloomKey, setArcaneBloomKey] = useState(0);
   const [arcaneBloomActive, setArcaneBloomActive] = useState(false);
@@ -269,13 +270,6 @@ export function App() {
   const [appUpdateChecking, setAppUpdateChecking] = useState(false);
   const [appUpdateInstalling, setAppUpdateInstalling] = useState(false);
   const [appUpdateMsg, setAppUpdateMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [galleryOpen, setGalleryOpen] = useState(false);
-  const [galleryThemes, setGalleryThemes] = useState<CommunityThemeEntry[]>([]);
-  const [galleryLoading, setGalleryLoading] = useState(false);
-  const [galleryError, setGalleryError] = useState<string | null>(null);
-  const [galleryQuery, setGalleryQuery] = useState("");
-  const [galleryTag, setGalleryTag] = useState<string>("all");
-  const [galleryInstallingId, setGalleryInstallingId] = useState<string | null>(null);
   const [homeActionMsg, setHomeActionMsg] = useState<string | null>(null);
   const [visualBusy, setVisualBusy] = useState(false);
   const homeActionTimerRef = useRef<number | null>(null);
@@ -440,12 +434,14 @@ export function App() {
             );
           } else if (bootThemeMode === "shuffle-saved") {
             const pool = [
-              "dark",
-              "light",
+              "system",
               "material",
               "liquid-glass",
+              "neon-ronin",
               "arcane",
               "alabaster-wyrm",
+              "abyssal-deep",
+              "crimson-nocturne",
               ...(c.custom_themes ?? []).map((t) => t.id),
             ].filter((id) => id !== c.theme);
             if (pool.length > 0) {
@@ -787,12 +783,14 @@ export function App() {
   const handleShuffleSavedTheme = async () => {
     if (!config) return;
     const pool = [
-      "dark",
-      "light",
+      "system",
       "material",
       "liquid-glass",
+      "neon-ronin",
       "arcane",
       "alabaster-wyrm",
+      "abyssal-deep",
+      "crimson-nocturne",
       ...(config.custom_themes ?? []).map((t) => t.id),
     ].filter((id) => id !== (randomPreviewTheme ? "" : config.theme));
     if (pool.length === 0) return;
@@ -873,9 +871,44 @@ export function App() {
       await applyMinimalStyle("material", mode, config.custom_accent_hex);
     } else if (config.theme === "liquid-glass" || config.theme === "liquid-glass-light") {
       await applyMinimalStyle("liquid-glass", mode);
-    } else if (config.theme === "arcane") {
-      await handleTheme("arcane", undefined, mode);
+    } else {
+      // Seamlessly apply System / Dark / Light to ALL other built-in themes (Arcane, Alabaster Wyrm, Abyssal Deep, Crimson Nocturne, Neon Ronin)
+      applyThemeToDocument(
+        randomPreviewTheme ? randomPreviewTheme.id : config.theme,
+        config.custom_accent_hex,
+        caps?.windows_accent_hex,
+        mode,
+        randomPreviewTheme ? [...(config.custom_themes ?? []), randomPreviewTheme] : config.custom_themes,
+      );
     }
+  };
+
+  const handleVampireFontChange = (font: VampireFontStyle) => {
+    saveVampireFont(font);
+    setVampireFont(font);
+    if (config) {
+      applyThemeToDocument(
+        "crimson-nocturne",
+        config.custom_accent_hex,
+        caps?.windows_accent_hex,
+        surfaceAppearanceRef.current,
+        config.custom_themes,
+      );
+    }
+  };
+
+  const handleApplyThemeRgb = async (c1: string, c2: string, mode: AuraMode, label: string) => {
+    if (!config) return;
+    const nextAura: AuraConfig = {
+      ...config.aura,
+      accent_sync: false,
+      mode,
+      color1_hex: c1,
+      color2_hex: c2,
+      brightness: config.aura.brightness === 0 ? 2 : config.aura.brightness,
+    };
+    setConfig(await api.setAura(nextAura));
+    setThemeStudioMsg(label);
   };
 
   const updateWyrmOverrides = (patch: Partial<WyrmOverrides>) => {
@@ -1175,7 +1208,7 @@ export function App() {
   const effectiveConfig: SpellbookConfig = randomPreviewTheme
     ? { ...config, theme: randomPreviewTheme.id, custom_themes: effectiveCustomThemes }
     : config;
-  const totalThemeCards = 5 + customThemes.length;
+  const totalThemeCards = 8 + customThemes.length;
   const lore = getThemeLore(effectiveThemeId, effectiveCustomThemes);
   const maxFanRpm = Math.max(tel.cpu_fan_rpm ?? 0, tel.gpu_fan_rpm ?? 0);
   const combinedLoadPct = Math.max(cpuPct, gpuPct, tel.cpu_usage_pct, tel.gpu_usage_pct ?? 0);
@@ -1189,7 +1222,12 @@ export function App() {
       data-mode={config.performance_mode}
       className={`app-shell ${wyrmSweepActive ? "wyrm-frost-sweep" : ""} ${arcaneBloomActive ? "arcane-vine-bloom" : ""}`}
     >
-      <ThemeBackdrop theme={effectiveThemeId} customTheme={activeCustomTheme} wallpaperUrl={activeWallpaperUrl} />
+      <ThemeBackdrop
+        theme={effectiveThemeId}
+        customTheme={activeCustomTheme}
+        wallpaperUrl={activeWallpaperUrl}
+        surfaceAppearance={surfaceAppearance}
+      />
       {effectiveThemeId === "arcane" && !activeCustomTheme && (
         <ArcaneVinesOverlay mode={config.performance_mode} fanRpm={maxFanRpm} bloomKey={arcaneBloomKey} />
       )}
@@ -2633,6 +2671,9 @@ export function App() {
                 config.theme === "liquid-glass" || config.theme === "liquid-glass-light";
               const arcaneActive = config.theme === "arcane";
               const wyrmActive = config.theme === "alabaster-wyrm";
+              const abyssActive = config.theme === "abyssal-deep";
+              const vampireActive = config.theme === "crimson-nocturne";
+              const roninActive = config.theme === "neon-ronin";
 
               const minimalCards: {
                 id: string;
@@ -2651,10 +2692,10 @@ export function App() {
                   name: "Classic",
                   subtitle:
                     surfaceAppearance === "system"
-                      ? "Follows Windows Dark/Light & accent"
-                      : surfaceAppearance === "light"
-                        ? "Clean daylight minimal"
-                        : "Crisp high-contrast dark",
+                      ? "Adaptive Windows Dark/Light"
+                      : previewIsLight
+                        ? "Crisp Daylight · Google Sans"
+                        : "Obsidian Carbon · Google Sans",
                   active: classicActive,
                   gradient:
                     surfaceAppearance === "system"
@@ -2670,7 +2711,7 @@ export function App() {
                 {
                   id: "material",
                   name: "Material",
-                  subtitle: previewIsLight ? "Custom accent tinted · Light" : "Custom accent tinted · Dark",
+                  subtitle: previewIsLight ? "Material You · Daylight" : "Material You · Dynamic Dark",
                   active: materialActive,
                   gradient: previewIsLight
                     ? `linear-gradient(135deg, #FFFFFF 0%, #F2EEFA 58%, ${config.custom_accent_hex}44 100%)`
@@ -2685,10 +2726,10 @@ export function App() {
                   name: "Liquid Glass",
                   subtitle:
                     surfaceAppearance === "system"
-                      ? "Frosted glass · Auto Dark/Light"
+                      ? "Refraction Glass · Auto"
                       : previewIsLight
-                        ? "Frosted crystal light glass"
-                        : "Frosted obsidian glassmorphism",
+                        ? "Frosted Crystal Acrylic"
+                        : "Obsidian Refraction Glass",
                   active: glassActive,
                   gradient:
                     surfaceAppearance === "system"
@@ -2702,18 +2743,27 @@ export function App() {
                   onSelect: () => void applyMinimalStyle("liquid-glass", surfaceAppearance),
                 },
                 {
+                  id: "neon-ronin",
+                  name: "Neon Ronin",
+                  subtitle: previewIsLight ? "Cyber Lab · Holo Katanas" : "Synthwave Tokyo · Holo Blade",
+                  badge: "Cyber",
+                  active: roninActive,
+                  gradient: previewIsLight
+                    ? "linear-gradient(135deg, #F5FAFF 0%, #DBEFFE 56%, #FCE7F3 100%)"
+                    : "linear-gradient(135deg, #070917 0%, #131B3A 52%, #3B103E 100%)",
+                  accent: previewIsLight ? "#0284C7" : "#00F0FF",
+                  secondary: previewIsLight ? "#DB2777" : "#FF2A85",
+                  emblemPath: "M6,26 L26,6 M11,6 H26 V21 M6,12 L12,18",
+                  onSelect: () => void handleTheme("neon-ronin", undefined, surfaceAppearance),
+                },
+                {
                   id: "arcane",
                   name: "Arcane",
-                  subtitle:
-                    surfaceAppearance === "system"
-                      ? "Living vines & Mage · Auto Dark/Light"
-                      : previewIsLight
-                        ? "Living vines & Mage · Daylight"
-                        : "Living vines & Mage · Obsidian",
+                  subtitle: previewIsLight ? "Enchantress & Vines · Ivory" : "Enchantress & Living Vines",
                   badge: "Living",
                   active: arcaneActive,
                   gradient: previewIsLight
-                    ? "linear-gradient(135deg, #FFFFFF 0%, #EFE8FF 58%, #D8F5EC 100%)"
+                    ? "linear-gradient(135deg, #FFFFFF 0%, #EFE6FF 56%, #D8F5EC 100%)"
                     : "linear-gradient(135deg, #2D1B46 0%, #110C1D 60%, #10332C 100%)",
                   accent: previewIsLight ? "#7C3AED" : "#C8A4FF",
                   secondary: previewIsLight ? "#0D9488" : "#34D399",
@@ -2723,14 +2773,44 @@ export function App() {
                 {
                   id: "alabaster-wyrm",
                   name: "Alabaster Wyrm",
-                  subtitle: "White Dragon · Frost-Scale Engine",
-                  badge: "Exclusive",
+                  subtitle: previewIsLight ? "White Dragon · Ivory Frost" : "White Dragon · Frost Engine",
+                  badge: "Dragon",
                   active: wyrmActive,
-                  gradient: "linear-gradient(135deg, #0A1018 0%, #152333 56%, #294A68 88%, #7AD7F066 100%)",
-                  accent: wyrmOverrides.pearlHex,
-                  secondary: wyrmOverrides.cyanHex,
+                  gradient: previewIsLight
+                    ? "linear-gradient(135deg, #FFFFFF 0%, #DCEFF9 56%, #BFE0F5 100%)"
+                    : "linear-gradient(135deg, #0A1018 0%, #152333 56%, #294A68 88%, #7AD7F066 100%)",
+                  accent: previewIsLight ? "#0E7490" : wyrmOverrides.pearlHex,
+                  secondary: previewIsLight ? "#0284C7" : wyrmOverrides.cyanHex,
                   emblemPath: "M16,3 L22,9 L29,7 L25,16 L28,23 L16,29 L4,23 L7,16 L3,7 L10,9 Z",
-                  onSelect: () => void handleTheme("alabaster-wyrm"),
+                  onSelect: () => void handleTheme("alabaster-wyrm", undefined, surfaceAppearance),
+                },
+                {
+                  id: "abyssal-deep",
+                  name: "Abyssal Deep",
+                  subtitle: previewIsLight ? "Sunlit Reef · Ocean Caustics" : "Deep Water · Biolume Trench",
+                  badge: "Ocean",
+                  active: abyssActive,
+                  gradient: previewIsLight
+                    ? "linear-gradient(135deg, #F0FCFF 0%, #C7F3FA 56%, #99E8EC 100%)"
+                    : "linear-gradient(135deg, #03111E 0%, #072942 54%, #0E5673 100%)",
+                  accent: previewIsLight ? "#0284C7" : "#38E8FF",
+                  secondary: previewIsLight ? "#0D9488" : "#2DD4BF",
+                  emblemPath: "M16,3 V28 M9,9 L16,3 L23,9 M6,16 Q16,22 26,16",
+                  onSelect: () => void handleTheme("abyssal-deep", undefined, surfaceAppearance),
+                },
+                {
+                  id: "crimson-nocturne",
+                  name: "Crimson Nocturne",
+                  subtitle: previewIsLight ? "Porcelain Crypt · Gothic Fonts" : "Vampire Blood Moon · Gothic",
+                  badge: "Vampire",
+                  active: vampireActive,
+                  gradient: previewIsLight
+                    ? "linear-gradient(135deg, #FFF7F9 0%, #FBE0E8 56%, #F4C4D3 100%)"
+                    : "linear-gradient(135deg, #100409 0%, #2C0816 54%, #66102B 100%)",
+                  accent: previewIsLight ? "#BE123C" : "#F43F5E",
+                  secondary: previewIsLight ? "#B45309" : "#EAB308",
+                  emblemPath: "M16,4 A10,10 0 1 0 24,22 A7,7 0 1 1 16,4 Z M10,18 L16,27 L22,18",
+                  onSelect: () => void handleTheme("crimson-nocturne", undefined, surfaceAppearance),
                 },
               ];
 
@@ -2897,7 +2977,7 @@ export function App() {
                       gap: 8,
                     }}
                   >
-                    <span>Built-in Themes (5)</span>
+                    <span>Built-in Themes (8)</span>
                     <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                       {config.theme === "material" && (
                         <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "var(--text-secondary)" }}>
@@ -2942,7 +3022,7 @@ export function App() {
                     </div>
                   </div>
 
-                  <div className="theme-grid-spacious" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(184px, 1fr))" }}>
+                  <div className="builtin-themes-grid-8">
                     {minimalCards.map((t) => (
                       <button
                         key={t.id}
@@ -3077,6 +3157,151 @@ export function App() {
                     </div>
                   )}
 
+                  {/* CRIMSON NOCTURNE (VAMPIRE): GOTHIC / SERIF / VELVET / GOOGLE SANS FONT SWITCHER + RGB SYNC */}
+                  {vampireActive && !randomPreviewTheme && (
+                    <div
+                      style={{
+                        marginTop: 12,
+                        padding: "11px 13px",
+                        borderRadius: 11,
+                        background: "var(--bg-sunken)",
+                        border: "1px solid color-mix(in srgb, var(--accent) 40%, var(--border-subtle))",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 9,
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 12, fontWeight: 800, color: "var(--accent)", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          <Sparkles size={13} /> Crimson Nocturne · Vampire Typography
+                        </span>
+                        <div className="seg-group" style={{ flexWrap: "wrap" }}>
+                          {(
+                            [
+                              { id: "gothic", label: "Gothic Blackletter" },
+                              { id: "royal", label: "Blood Serif" },
+                              { id: "velvet", label: "Velvet" },
+                              { id: "sans", label: "Google Sans" },
+                            ] as { id: VampireFontStyle; label: string }[]
+                          ).map((f) => (
+                            <button
+                              key={f.id}
+                              type="button"
+                              className={`seg-btn ${vampireFont === f.id ? "active" : ""}`}
+                              style={{ padding: "4px 10px", fontSize: 11 }}
+                              onClick={() => handleVampireFontChange(f.id)}
+                            >
+                              {f.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 11, color: "var(--text-muted)" }}>Vampire Keyboard RGB Sync</span>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <button
+                            type="button"
+                            className="seg-btn"
+                            style={{ padding: "4px 10px", fontSize: 11 }}
+                            onClick={() => void handleApplyThemeRgb("#2A0611", "#F43F5E", "heartbeat", "Applied Vampire Heartbeat RGB.")}
+                          >
+                            Crimson Heartbeat
+                          </button>
+                          <button
+                            type="button"
+                            className="seg-btn"
+                            style={{ padding: "4px 10px", fontSize: 11 }}
+                            onClick={() => void handleApplyThemeRgb("#F43F5E", "#EAB308", "ember", "Applied Blood Moon & Gold RGB.")}
+                          >
+                            Blood Moon + Gold
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ABYSSAL DEEP (OCEAN) RGB SYNC */}
+                  {abyssActive && !randomPreviewTheme && (
+                    <div
+                      style={{
+                        marginTop: 12,
+                        padding: "10px 13px",
+                        borderRadius: 11,
+                        background: "var(--bg-sunken)",
+                        border: "1px solid var(--border-subtle)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 10,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span style={{ fontSize: 11.5, color: "var(--text-secondary)", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <Sparkles size={13} style={{ color: "var(--accent)" }} />
+                        Abyssal Deep · Bioluminescent Keyboard RGB
+                      </span>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button
+                          type="button"
+                          className="seg-btn"
+                          style={{ padding: "4px 10px", fontSize: 11 }}
+                          onClick={() => void handleApplyThemeRgb("#0284C7", "#38E8FF", "aurora", "Applied Abyssal Aurora RGB.")}
+                        >
+                          Ocean Aurora
+                        </button>
+                        <button
+                          type="button"
+                          className="seg-btn"
+                          style={{ padding: "4px 10px", fontSize: 11 }}
+                          onClick={() => void handleApplyThemeRgb("#0B3B59", "#2DD4BF", "keypressripple", "Applied Tidal Ripple RGB.")}
+                        >
+                          Tidal Ripple
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* NEON RONIN RGB SYNC */}
+                  {roninActive && !randomPreviewTheme && (
+                    <div
+                      style={{
+                        marginTop: 12,
+                        padding: "10px 13px",
+                        borderRadius: 11,
+                        background: "var(--bg-sunken)",
+                        border: "1px solid var(--border-subtle)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 10,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span style={{ fontSize: 11.5, color: "var(--text-secondary)", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <Sparkles size={13} style={{ color: "var(--accent)" }} />
+                        Neon Ronin · Cyber Keyboard RGB
+                      </span>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button
+                          type="button"
+                          className="seg-btn"
+                          style={{ padding: "4px 10px", fontSize: 11 }}
+                          onClick={() => void handleApplyThemeRgb("#00F0FF", "#FF2A85", "cyberflicker", "Applied Neon Glitch RGB.")}
+                        >
+                          Cyan + Magenta Glitch
+                        </button>
+                        <button
+                          type="button"
+                          className="seg-btn"
+                          style={{ padding: "4px 10px", fontSize: 11 }}
+                          onClick={() => void handleApplyThemeRgb("#00F0FF", "#FF2A85", "typingheat", "Applied Cyber WPM Heat RGB.")}
+                        >
+                          Typing Velocity
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {/* ARCANE LIVING VINES KEYBOARD RGB SYNC */}
                   {arcaneActive && !randomPreviewTheme && (
                     <div
@@ -3198,29 +3423,6 @@ export function App() {
                       >
                         <Plus size={13} style={{ verticalAlign: "middle", marginRight: 4 }} />
                         Create Theme
-                      </button>
-                      <button
-                        type="button"
-                        className={`seg-btn ${galleryOpen ? "active" : ""}`}
-                        style={{ padding: "6px 11px", fontSize: 11.5 }}
-                        onClick={async () => {
-                          const next = !galleryOpen;
-                          setGalleryOpen(next);
-                          if (next && galleryThemes.length === 0 && !galleryLoading) {
-                            setGalleryLoading(true);
-                            setGalleryError(null);
-                            try {
-                              setGalleryThemes(await api.fetchCommunityThemes());
-                            } catch (err) {
-                              setGalleryError(String(err));
-                            } finally {
-                              setGalleryLoading(false);
-                            }
-                          }
-                        }}
-                      >
-                        <Globe size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
-                        Community Gallery
                       </button>
                       <button
                         type="button"
@@ -3430,242 +3632,6 @@ export function App() {
                     </div>
                   )}
                 </div>
-
-                {/* IN-APP COMMUNITY THEME GALLERY (POWERED BY harsh121e3/spellbook-themes) */}
-                {galleryOpen && (() => {
-                  const allTags = Array.from(
-                    new Set(galleryThemes.flatMap((t) => t.tags || [])),
-                  ).slice(0, 10);
-                  const q = galleryQuery.trim().toLowerCase();
-                  const filtered = galleryThemes.filter((t) => {
-                    const matchTag = galleryTag === "all" || (t.tags || []).includes(galleryTag);
-                    const matchQ =
-                      !q ||
-                      t.name.toLowerCase().includes(q) ||
-                      t.subtitle.toLowerCase().includes(q) ||
-                      t.author.toLowerCase().includes(q) ||
-                      (t.tags || []).some((tg) => tg.toLowerCase().includes(q));
-                    return matchTag && matchQ;
-                  });
-                  return (
-                    <div className="card" style={{ borderColor: "color-mix(in srgb, var(--accent) 36%, var(--border-subtle))" }}>
-                      <div
-                        className="card-title"
-                        style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}
-                      >
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                          <Globe size={15} style={{ color: "var(--accent)" }} />
-                          Community Theme Gallery ({galleryThemes.length})
-                        </span>
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                          <button
-                            type="button"
-                            className="seg-btn"
-                            style={{ padding: "5px 10px", fontSize: 11 }}
-                            disabled={galleryLoading}
-                            onClick={async () => {
-                              setGalleryLoading(true);
-                              setGalleryError(null);
-                              try {
-                                setGalleryThemes(await api.fetchCommunityThemes());
-                              } catch (err) {
-                                setGalleryError(String(err));
-                              } finally {
-                                setGalleryLoading(false);
-                              }
-                            }}
-                          >
-                            <RefreshCw size={11} style={{ verticalAlign: "middle", marginRight: 4 }} />
-                            {galleryLoading ? "Refreshing…" : "Refresh"}
-                          </button>
-                          <button
-                            type="button"
-                            className="seg-btn"
-                            style={{ padding: "5px 10px", fontSize: 11 }}
-                            onClick={() => void api.openReleasePage("https://github.com/harsh121e3/spellbook-themes")}
-                          >
-                            <Upload size={11} style={{ verticalAlign: "middle", marginRight: 4 }} />
-                            Submit Theme on GitHub
-                          </button>
-                        </div>
-                      </div>
-
-                      <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginBottom: 10 }}>
-                        1-click install community-crafted `.spelltheme.json` themes with Awakened Code Mages &amp; Familiars. External CSS URLs and `@import` rules are automatically stripped for safety.
-                      </div>
-
-                      {/* Search & Tag Filters */}
-                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
-                        <div style={{ position: "relative", flex: "1 1 200px", maxWidth: 280 }}>
-                          <Search
-                            size={12}
-                            style={{
-                              position: "absolute",
-                              left: 9,
-                              top: "50%",
-                              transform: "translateY(-50%)",
-                              color: "var(--text-muted)",
-                              pointerEvents: "none",
-                            }}
-                          />
-                          <input
-                            className="text-input"
-                            style={{ width: "100%", paddingLeft: 28, fontSize: 11.5 }}
-                            placeholder="Search themes, authors, tags…"
-                            value={galleryQuery}
-                            onChange={(e) => setGalleryQuery(e.target.value)}
-                          />
-                        </div>
-                        <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                          <button
-                            type="button"
-                            className={`seg-btn ${galleryTag === "all" ? "active" : ""}`}
-                            style={{ padding: "3px 9px", fontSize: 10.5 }}
-                            onClick={() => setGalleryTag("all")}
-                          >
-                            All
-                          </button>
-                          {allTags.map((tg) => (
-                            <button
-                              key={tg}
-                              type="button"
-                              className={`seg-btn ${galleryTag === tg ? "active" : ""}`}
-                              style={{ padding: "3px 9px", fontSize: 10.5, textTransform: "capitalize" }}
-                              onClick={() => setGalleryTag(tg)}
-                            >
-                              {tg}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      {galleryError && (
-                        <div style={{ fontSize: 11.5, color: "#FF7D75", marginBottom: 10 }}>
-                          {galleryError}
-                        </div>
-                      )}
-
-                      {galleryLoading && galleryThemes.length === 0 ? (
-                        <div style={{ padding: "18px 12px", textAlign: "center", fontSize: 12, color: "var(--text-muted)" }}>
-                          Loading community themes from GitHub…
-                        </div>
-                      ) : filtered.length === 0 ? (
-                        <div style={{ padding: "16px 12px", textAlign: "center", fontSize: 12, color: "var(--text-muted)" }}>
-                          No community themes matched your filter.
-                        </div>
-                      ) : (
-                        <div className="theme-grid-spacious" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(225px, 1fr))" }}>
-                          {filtered.map((entry) => {
-                            const expectedId = `community-${entry.id}`;
-                            const isInstalled = customThemes.some((c) => c.id === expectedId);
-                            const isActive = config.theme === expectedId;
-                            const busy = galleryInstallingId === entry.id;
-                            return (
-                              <div
-                                key={entry.id}
-                                className={`theme-card ${isActive ? "active" : ""}`}
-                                style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}
-                              >
-                                <div>
-                                  <div
-                                    className="theme-swatch"
-                                    style={{
-                                      height: 66,
-                                      background: `linear-gradient(135deg, ${entry.bg_base || "#0B0E14"} 0%, ${entry.bg_surface || "#141924"} 54%, ${(entry.accent || "#6EA8FF")}66 100%)`,
-                                      position: "relative",
-                                    }}
-                                  >
-                                    <div style={{ position: "absolute", top: 6, left: 7, display: "flex", gap: 4, flexWrap: "wrap" }}>
-                                      {entry.has_overdrive && (
-                                        <span
-                                          style={{
-                                            fontSize: 9,
-                                            fontWeight: 800,
-                                            padding: "2px 6px",
-                                            borderRadius: 999,
-                                            background: entry.accent || "var(--accent)",
-                                            color: "#090C12",
-                                            letterSpacing: "0.04em",
-                                          }}
-                                        >
-                                          AWAKENED
-                                        </span>
-                                      )}
-                                      {entry.familiar && entry.familiar !== "none" && (
-                                        <span
-                                          style={{
-                                            fontSize: 9,
-                                            fontWeight: 700,
-                                            padding: "2px 6px",
-                                            borderRadius: 999,
-                                            background: "rgba(0,0,0,0.58)",
-                                            color: "#FFF",
-                                            textTransform: "uppercase",
-                                          }}
-                                        >
-                                          {entry.familiar}
-                                        </span>
-                                      )}
-                                    </div>
-                                    <div className="theme-dots">
-                                      <span className="theme-dot" style={{ background: entry.accent || "#6EA8FF" }} />
-                                      <span className="theme-dot" style={{ background: entry.secondary || "#5EEAD4" }} />
-                                    </div>
-                                  </div>
-                                  <div style={{ fontSize: 13.5, fontWeight: 700 }}>{entry.name}</div>
-                                  <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2, lineHeight: 1.35 }}>
-                                    {entry.subtitle}
-                                  </div>
-                                  <div style={{ fontSize: 10, color: "var(--text-muted)", marginTop: 5 }}>
-                                    by @{entry.author} · {entry.size_kb || 2} KB
-                                  </div>
-                                </div>
-
-                                <div style={{ display: "flex", gap: 6, marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--border-subtle)" }}>
-                                  <button
-                                    type="button"
-                                    className={`seg-btn ${isActive ? "" : "active"}`}
-                                    style={{ flex: 1, padding: "5px 9px", fontSize: 11 }}
-                                    disabled={busy || galleryInstallingId !== null}
-                                    onClick={async () => {
-                                      setGalleryInstallingId(entry.id);
-                                      setThemeStudioMsg(null);
-                                      try {
-                                        const updated = await api.installCommunityTheme(entry.download_url);
-                                        setConfig(updated);
-                                        applyThemeToDocument(
-                                          updated.theme,
-                                          updated.custom_accent_hex,
-                                          caps.windows_accent_hex,
-                                          surfaceAppearanceRef.current,
-                                          updated.custom_themes,
-                                        );
-                                        setThemeStudioMsg(`Installed and applied "${entry.name}" from Community Gallery!`);
-                                      } catch (err) {
-                                        setThemeStudioMsg(String(err));
-                                      } finally {
-                                        setGalleryInstallingId(null);
-                                      }
-                                    }}
-                                  >
-                                    <Download size={11} style={{ verticalAlign: "middle", marginRight: 4 }} />
-                                    {busy
-                                      ? "Installing…"
-                                      : isActive
-                                        ? "Active ✓"
-                                        : isInstalled
-                                          ? "Update & Apply"
-                                          : "Install & Apply"}
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
 
                 {/* OPTIONAL STARTUP VIDEO MODAL (ONLY IF USER CHOOSES TO ATTACH ONE) */}
                 {introStudioOpen && (() => {
@@ -4429,7 +4395,7 @@ export function App() {
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <span className="status-pill">
-                          Spellbook v{appUpdate?.current_version ?? "1.3.0"}
+                          Spellbook v{appUpdate?.current_version ?? "1.4.0"}
                         </span>
                         <button
                           type="button"

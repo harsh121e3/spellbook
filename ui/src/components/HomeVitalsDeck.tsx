@@ -49,6 +49,33 @@ function getThemeVitalsMeta(theme: ThemeId, customTheme?: CustomTheme): VitalsLa
       cornerStyle: "ornate",
     };
   }
+  if (theme === "abyssal-deep") {
+    return {
+      ram: "TIDE",
+      storage: "VAULT",
+      battery: "PRESSURE",
+      cooling: "TURBINE",
+      cornerStyle: "hud",
+    };
+  }
+  if (theme === "crimson-nocturne") {
+    return {
+      ram: "ICHOR",
+      storage: "CRYPT",
+      battery: "PULSE",
+      cooling: "NIGHTWINGS",
+      cornerStyle: "ornate",
+    };
+  }
+  if (theme === "neon-ronin") {
+    return {
+      ram: "NEURAL RAM",
+      storage: "DATA VAULT",
+      battery: "CELL CORE",
+      cooling: "TURBO FANS",
+      cornerStyle: "hud",
+    };
+  }
   if (theme === "arcane") {
     return {
       ram: "MANA MEMORY",
