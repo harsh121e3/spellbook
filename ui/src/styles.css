@@ -5525,3 +5525,248 @@ html[data-theme="neon-ronin"][data-surface="light"] .vital-card {
   color: rgba(226, 232, 240, 0.82);
   text-transform: uppercase;
 }
+
+/* ==================== v1.5.0 EXCLUSIVE MYTHIC ARTWORKS, BLOOD FONT & REACTIVE SWEEPS ==================== */
+.mythic-art-breathe {
+  animation: mythicArtBreathe 5.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes mythicArtBreathe {
+  0%, 100% { transform: scale(1.0); }
+  50% { transform: scale(1.042); }
+}
+
+.mythic-art-medallion:hover .mythic-art-disc {
+  filter: brightness(1.08) contrast(1.05);
+}
+
+/* Crimson Nocturne Blood Drip Typography Glow (Nosifer) */
+html[data-theme="crimson-nocturne"][data-vampire-font="blood"] .page-title {
+  font-size: clamp(19px, 2.3vw, 24px);
+  letter-spacing: 0.04em;
+  color: #FF4062;
+  text-shadow:
+    0 2px 0 #5A0618,
+    0 5px 18px rgba(244, 63, 94, 0.56);
+}
+
+html[data-theme="crimson-nocturne"][data-vampire-font="blood"] .topbar-title {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: #FF4C6A;
+  text-shadow: 0 2px 10px rgba(244, 63, 94, 0.55);
+}
+
+html[data-theme="crimson-nocturne"][data-vampire-font="blood"] .grimoire-crest-title {
+  font-size: 11.5px;
+  letter-spacing: 0.03em;
+}
+
+/* Exclusive Active Pill & Card Signature Accents for Vampire, Abyss & Neon Ronin */
+html[data-theme="crimson-nocturne"] .topbar {
+  border-bottom: 1px solid rgba(244, 63, 94, 0.34);
+}
+
+html[data-theme="crimson-nocturne"] .top-pill.active,
+html[data-theme="crimson-nocturne"] .seg-btn.active,
+html[data-theme="crimson-nocturne"] .dock-btn.active {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.28), rgba(136, 19, 55, 0.34));
+  border-color: #F43F5E;
+  color: #FFF5F7;
+  box-shadow: inset 0 1px 0 rgba(255, 220, 228, 0.24), 0 0 18px rgba(244, 63, 94, 0.34);
+}
+
+html[data-theme="abyssal-deep"] .topbar {
+  border-bottom: 1px solid rgba(56, 232, 255, 0.32);
+}
+
+html[data-theme="abyssal-deep"] .top-pill.active,
+html[data-theme="abyssal-deep"] .seg-btn.active,
+html[data-theme="abyssal-deep"] .dock-btn.active {
+  background: linear-gradient(135deg, rgba(56, 232, 255, 0.24), rgba(45, 212, 191, 0.20));
+  border-color: #38E8FF;
+  color: #F0FDFF;
+  box-shadow: inset 0 1px 0 rgba(200, 252, 255, 0.32), 0 0 18px rgba(56, 232, 255, 0.32);
+}
+
+html[data-theme="neon-ronin"] .topbar {
+  border-bottom: 1px solid rgba(0, 240, 255, 0.38);
+}
+
+html[data-theme="neon-ronin"] .top-pill.active,
+html[data-theme="neon-ronin"] .seg-btn.active,
+html[data-theme="neon-ronin"] .dock-btn.active {
+  background: linear-gradient(135deg, rgba(0, 240, 255, 0.24), rgba(255, 42, 133, 0.22));
+  border-color: #00F0FF;
+  color: #F5FCFF;
+  box-shadow: inset 0 1px 0 rgba(0, 240, 255, 0.42), 0 0 18px rgba(0, 240, 255, 0.34);
+}
+
+/* Reactive Mode/Power Sweeps for Crimson Nocturne, Abyssal Deep & Neon Ronin */
+.vampire-blood-pulse .card,
+.vampire-blood-pulse .dock-card,
+.vampire-blood-pulse .vital-card,
+.vampire-blood-pulse .cyber-panel,
+.abyss-tidal-surge .card,
+.abyss-tidal-surge .dock-card,
+.abyss-tidal-surge .vital-card,
+.abyss-tidal-surge .cyber-panel,
+.ronin-cyber-slash .card,
+.ronin-cyber-slash .dock-card,
+.ronin-cyber-slash .vital-card,
+.ronin-cyber-slash .cyber-panel {
+  position: relative;
+  overflow: hidden;
+}
+
+.vampire-blood-pulse .card::after,
+.vampire-blood-pulse .dock-card::after,
+.vampire-blood-pulse .vital-card::after,
+.vampire-blood-pulse .cyber-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  background: linear-gradient(116deg, transparent 24%, rgba(244, 63, 94, 0.36) 47%, rgba(190, 18, 60, 0.42) 52%, rgba(234, 179, 8, 0.22) 58%, transparent 74%);
+  transform: translateX(-120%);
+  animation: wyrmCrystalSweep 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.abyss-tidal-surge .card::after,
+.abyss-tidal-surge .dock-card::after,
+.abyss-tidal-surge .vital-card::after,
+.abyss-tidal-surge .cyber-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  background: linear-gradient(116deg, transparent 24%, rgba(56, 232, 255, 0.36) 46%, rgba(45, 212, 191, 0.40) 53%, rgba(255, 255, 255, 0.22) 58%, transparent 74%);
+  transform: translateX(-120%);
+  animation: wyrmCrystalSweep 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ronin-cyber-slash .card::after,
+.ronin-cyber-slash .dock-card::after,
+.ronin-cyber-slash .vital-card::after,
+.ronin-cyber-slash .cyber-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  background: linear-gradient(112deg, transparent 26%, rgba(0, 240, 255, 0.44) 48%, rgba(255, 42, 133, 0.44) 53%, transparent 72%);
+  transform: translateX(-120%);
+  animation: wyrmCrystalSweep 0.78s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Regular (3) vs Exclusive Signature (5) Theme Grids in Settings */
+.regular-themes-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 11px;
+}
+
+.exclusive-themes-grid-5 {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 11px;
+}
+
+@media (max-width: 1120px) {
+  .exclusive-themes-grid-5 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .regular-themes-grid-3,
+  .exclusive-themes-grid-5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.exclusive-theme-card {
+  position: relative;
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--accent) 20%, var(--border-subtle));
+}
+
+.exclusive-theme-card.active {
+  border-color: var(--accent);
+  box-shadow: var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+/* Dynamic Theme-Exclusive Effect Banner in Lighting Studio (ONLY shown when a Special Theme is active) */
+.theme-exclusive-light-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 11px;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 44%, var(--border-subtle));
+  background: linear-gradient(
+    120deg,
+    color-mix(in srgb, var(--accent) 14%, var(--bg-sunken)) 0%,
+    color-mix(in srgb, var(--accent-2) 10%, var(--bg-sunken)) 100%
+  );
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.theme-exclusive-light-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent);
+  box-shadow: var(--accent-glow);
+}
+
+.theme-exclusive-light-card.active {
+  border-color: var(--accent);
+  box-shadow: var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+/* Theme Builder Visual Font Cards */
+.builder-font-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 680px) {
+  .builder-font-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.builder-font-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.16s ease;
+}
+
+.builder-font-btn:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+.builder-font-btn.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-card));
+  box-shadow: var(--accent-glow);
+}

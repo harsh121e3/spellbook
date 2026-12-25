@@ -30,7 +30,7 @@ export type CustomParticleKind =
   | "bubbles"
   | "petals";
 export type CustomBatteryStyle = "standard" | "potion" | "core" | "minimal";
-export type CustomFontStyle = "sans" | "geometric" | "serif" | "mono";
+export type CustomFontStyle = "sans" | "geometric" | "serif" | "mono" | "blood" | "gothic" | "velvet" | "cyber";
 export type CustomEmblemShape = "ring" | "hex" | "shield" | "diamond" | "star" | "none";
 export type CustomEmblemAnim = "pulse" | "float" | "orbit" | "aura" | "spin" | "glitch" | "none";
 export type BgGradientStyle = "radial" | "linear" | "mesh" | "solid";

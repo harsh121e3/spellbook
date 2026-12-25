@@ -68,6 +68,17 @@ const STARTER_PALETTES: {
   { label: "Paper Light", mode: "light", accent: "#2563EB", secondary: "#0D9488", bg_base: "#F3F5FA", bg_end: "#E7ECF6", bg_surface: "#FFFFFF" },
 ];
 
+const BUILDER_FONTS: { id: CustomFontStyle; label: string; sample: string }[] = [
+  { id: "sans", label: "Google Sans", sample: "Spellbook" },
+  { id: "blood", label: "Blood Drip", sample: "CRIMSON" },
+  { id: "gothic", label: "Gothic", sample: "Nocturne" },
+  { id: "serif", label: "Royal Serif", sample: "Arcane" },
+  { id: "velvet", label: "Velvet", sample: "Grimoire" },
+  { id: "cyber", label: "Cyber Tech", sample: "RONIN" },
+  { id: "geometric", label: "Geometric", sample: "Abyssal" },
+  { id: "mono", label: "Monospace", sample: "0xFF" },
+];
+
 const CSS_SNIPPETS: { label: string; css: string }[] = [
   {
     label: "Hover Lift Cards",
@@ -1054,6 +1065,46 @@ export function CustomThemeStudioModal({
               </div>
             </div>
 
+            {/* VISUAL FONT PICKER IN SIMPLE MODE */}
+            <div style={{ padding: 10, borderRadius: 12, background: "var(--bg-sunken)", border: "1px solid var(--border-subtle)" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 7, flexWrap: "wrap" }}>
+                <span className="setting-label">Theme Typography &amp; Display Font</span>
+                <input
+                  className="text-input"
+                  style={{ width: 205, fontSize: 11, padding: "3px 8px" }}
+                  placeholder="Or type any Windows font…"
+                  value={draft.custom_font_family ?? ""}
+                  onChange={(e) => setDraft((d) => ({ ...d, custom_font_family: e.target.value }))}
+                />
+              </div>
+              <div className="builder-font-grid">
+                {BUILDER_FONTS.map((f) => {
+                  const active = !draft.custom_font_family?.trim() && draft.font_style === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`builder-font-btn ${active ? "active" : ""}`}
+                      onClick={() => setDraft((d) => ({ ...d, font_style: f.id, custom_font_family: "" }))}
+                    >
+                      <span
+                        style={{
+                          fontFamily: fontStackForStyle(f.id),
+                          fontSize: f.id === "blood" ? 10.5 : 13,
+                          fontWeight: 700,
+                          color: active ? "var(--accent)" : "var(--text-primary)",
+                          lineHeight: 1.25,
+                        }}
+                      >
+                        {f.sample}
+                      </span>
+                      <span style={{ fontSize: 9.5, color: "var(--text-muted)" }}>{f.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div style={{ padding: "10px 12px", borderRadius: 12, background: "var(--bg-sunken)", border: "1px solid var(--border-subtle)" }}>
               {renderVideoSection()}
             </div>
@@ -1662,39 +1713,60 @@ export function CustomThemeStudioModal({
                     </div>
                     <input type="range" min={0} max={20} value={draft.control_radius ?? 10} onChange={(e) => setDraft((d) => ({ ...d, control_radius: Number(e.target.value) }))} style={{ width: "100%" }} />
                   </div>
-                  <div className="grid-2" style={{ gap: 8 }}>
-                    <select
-                      className="select-input"
-                      style={{ fontSize: 11.5 }}
-                      value={draft.font_style}
-                      onChange={(e) => setDraft((d) => ({ ...d, font_style: e.target.value as CustomFontStyle }))}
-                    >
-                      <option value="sans">Font: Clean Sans</option>
-                      <option value="geometric">Font: Geometric</option>
-                      <option value="serif">Font: Serif</option>
-                      <option value="mono">Font: Monospace</option>
-                    </select>
-                    <select
-                      className="select-input"
-                      style={{ fontSize: 11.5 }}
-                      value={draft.battery_style}
-                      onChange={(e) => setDraft((d) => ({ ...d, battery_style: e.target.value as CustomBatteryStyle }))}
-                    >
-                      <option value="standard">Battery: Standard</option>
-                      <option value="minimal">Battery: Minimal</option>
-                      <option value="potion">Battery: Potion Flask</option>
-                      <option value="core">Battery: Energy Core</option>
-                    </select>
-                  </div>
                   <div>
-                    <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 4 }}>Custom System Font Family (Optional)</div>
-                    <input
-                      className="text-input"
-                      style={{ width: "100%" }}
-                      placeholder="e.g. JetBrains Mono, Orbitron, Poppins"
-                      value={draft.custom_font_family ?? ""}
-                      onChange={(e) => setDraft((d) => ({ ...d, custom_font_family: e.target.value }))}
-                    />
+                    <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 5 }}>Display Font Style</div>
+                    <div className="builder-font-grid">
+                      {BUILDER_FONTS.map((f) => {
+                        const active = !draft.custom_font_family?.trim() && draft.font_style === f.id;
+                        return (
+                          <button
+                            key={f.id}
+                            type="button"
+                            className={`builder-font-btn ${active ? "active" : ""}`}
+                            onClick={() => setDraft((d) => ({ ...d, font_style: f.id, custom_font_family: "" }))}
+                          >
+                            <span
+                              style={{
+                                fontFamily: fontStackForStyle(f.id),
+                                fontSize: f.id === "blood" ? 10 : 12.5,
+                                fontWeight: 700,
+                                color: active ? "var(--accent)" : "var(--text-primary)",
+                                lineHeight: 1.25,
+                              }}
+                            >
+                              {f.sample}
+                            </span>
+                            <span style={{ fontSize: 9, color: "var(--text-muted)" }}>{f.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="grid-2" style={{ gap: 8 }}>
+                    <div>
+                      <div style={{ fontSize: 10.5, color: "var(--text-muted)", marginBottom: 3 }}>Battery Vessel</div>
+                      <select
+                        className="select-input"
+                        style={{ fontSize: 11.5, width: "100%" }}
+                        value={draft.battery_style}
+                        onChange={(e) => setDraft((d) => ({ ...d, battery_style: e.target.value as CustomBatteryStyle }))}
+                      >
+                        <option value="standard">Battery: Standard</option>
+                        <option value="minimal">Battery: Minimal</option>
+                        <option value="potion">Battery: Potion Flask</option>
+                        <option value="core">Battery: Energy Core</option>
+                      </select>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 10.5, color: "var(--text-muted)", marginBottom: 3 }}>Custom System Font</div>
+                      <input
+                        className="text-input"
+                        style={{ width: "100%", fontSize: 11.5 }}
+                        placeholder="e.g. JetBrains Mono, Poppins"
+                        value={draft.custom_font_family ?? ""}
+                        onChange={(e) => setDraft((d) => ({ ...d, custom_font_family: e.target.value }))}
+                      />
+                    </div>
                   </div>
                 </div>
 

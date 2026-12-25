@@ -35,6 +35,27 @@ export function getBatteryWorldMeta(
       capLabel: "WARD",
     };
   }
+  if (theme === "crimson-nocturne") {
+    return {
+      title: "Blood Chalice & Battery Care",
+      subtitle: "Nocturnal crimson power reserve, drain telemetry & ASUS EC covenant cap.",
+      capLabel: "COVENANT",
+    };
+  }
+  if (theme === "abyssal-deep") {
+    return {
+      title: "Pressure Cell & Battery Care",
+      subtitle: "Deep-trench hydro power telemetry, endurance curve & ASUS EC depth cap.",
+      capLabel: "DEPTH",
+    };
+  }
+  if (theme === "neon-ronin") {
+    return {
+      title: "Neural Cell & Battery Care",
+      subtitle: "Live wattage draw, runtime projection & ASUS EC overcharge limiter.",
+      capLabel: "LIMIT",
+    };
+  }
   return {
     title: "Battery Care & Power Telemetry",
     subtitle: "Live runtime projections, kernel discharge tracking, and ASUS EC charge protection.",
@@ -44,8 +65,8 @@ export function getBatteryWorldMeta(
 
 function resolveBatteryStyle(theme: ThemeId, customTheme?: CustomTheme): CustomBatteryStyle {
   if (customTheme) return customTheme.battery_style || "standard";
-  if (theme === "alabaster-wyrm") return "core";
-  if (theme === "arcane") return "potion";
+  if (theme === "alabaster-wyrm" || theme === "abyssal-deep" || theme === "neon-ronin") return "core";
+  if (theme === "arcane" || theme === "crimson-nocturne") return "potion";
   return "standard";
 }
 

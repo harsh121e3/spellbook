@@ -671,16 +671,16 @@ export const api = {
   async checkAppUpdate(): Promise<AppUpdateInfo> {
     if (!isTauri()) {
       return {
-        current_version: "1.4.0",
-        latest_version: "1.4.0",
+        current_version: "1.5.0",
+        latest_version: "1.5.0",
         update_available: false,
-        release_name: "Spellbook v1.4.0",
-        release_notes: "## Spellbook v1.4.0 — 8 Built-in Themes, Waifu Sorceress, Reworked Dragon, Vampire, Deep Water & GPU Wake Fix",
-        release_url: "https://github.com/harsh121e3/spellbook/releases/tag/v1.4.0",
-        asset_name: "Spellbook-v1.4.0-win64.exe",
+        release_name: "Spellbook v1.5.0",
+        release_notes: "## Spellbook v1.5.0 — Ultra-Exclusive Signature Themes, Painterly Art, Blood Font, 5 Custom Intros & Soundscapes, Theme Lighting Sync & Lively Wallpaper Eco→dGPU Fix",
+        release_url: "https://github.com/harsh121e3/spellbook/releases/tag/v1.5.0",
+        asset_name: "Spellbook-v1.5.0-win64.exe",
         download_url: null,
-        asset_size_bytes: 11_980_000,
-        published_at: "2026-12-22",
+        asset_size_bytes: 12_250_000,
+        published_at: "2026-12-25",
       };
     }
     return invoke<AppUpdateInfo>("check_app_update");

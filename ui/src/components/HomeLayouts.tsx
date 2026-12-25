@@ -831,7 +831,15 @@ export function FantasyGrimoireHome(p: HomeLayoutSharedProps) {
               <div className="grimoire-stat-top">
                 <span className="grimoire-stat-name">
                   <BatteryCharging size={12} style={{ color: "var(--accent)" }} />{" "}
-                  {config.theme === "alabaster-wyrm" ? "Heartfire" : "Mana Vessel"}
+                  {config.theme === "alabaster-wyrm"
+                    ? "Heartfire"
+                    : config.theme === "crimson-nocturne"
+                      ? "Blood Chalice"
+                      : config.theme === "abyssal-deep"
+                        ? "Pressure Cell"
+                        : config.theme === "neon-ronin"
+                          ? "Cell Core"
+                          : "Mana Vessel"}
                 </span>
                 <span className="grimoire-stat-val">
                   {battPct}% · {tel.power_source === "battery" ? "Battery" : `Cap ${config.charge_once_to_100 ? 100 : config.charge_limit_percent}%`}
@@ -846,7 +854,15 @@ export function FantasyGrimoireHome(p: HomeLayoutSharedProps) {
               <div className="grimoire-stat-top">
                 <span className="grimoire-stat-name">
                   <Shield size={12} style={{ color: "var(--accent-2)" }} />{" "}
-                  {config.theme === "alabaster-wyrm" ? "Aether Reserve" : "Arcane Memory"}
+                  {config.theme === "alabaster-wyrm"
+                    ? "Aether Reserve"
+                    : config.theme === "crimson-nocturne"
+                      ? "Ichor Reserve"
+                      : config.theme === "abyssal-deep"
+                        ? "Tidal Memory"
+                        : config.theme === "neon-ronin"
+                          ? "Neural RAM"
+                          : "Arcane Memory"}
                 </span>
                 <span className="grimoire-stat-val">
                   {ramUsedGb.toFixed(1)} / {ramTotalGb.toFixed(0)} GB ({ramPct}%)

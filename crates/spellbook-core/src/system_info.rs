@@ -1192,28 +1192,23 @@ fn resolve_lnk_shortcut(lnk_path: &str) -> Option<(String, String, String)> {
 /// Registers an executable for Windows 10/11 High-Performance GPU (`GpuPreference=2;`) in
 /// `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` so Hybrid/Optimus runs games on the
 /// discrete NVIDIA/AMD GPU instead of defaulting to integrated graphics.
-pub fn ensure_high_perf_gpu_preference(exe_or_lnk_path: &str) {
-    let trimmed = exe_or_lnk_path.trim().trim_matches('"');
-    if trimmed.is_empty() {
-        return;
+/// Sets Windows Graphics Settings GPU preference for a given executable in
+/// `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`:
+/// - `1` = Power Saving (integrated GPU — AMD Radeon / Intel Graphics)
+/// - `2` = High Performance (discrete GPU — NVIDIA RTX / AMD dGPU)
+pub fn set_app_gpu_preference(exe_path: &str, preference: u8) -> bool {
+    let trimmed = exe_path.trim().trim_matches('"');
+    if !trimmed.to_ascii_lowercase().ends_with(".exe") || !std::path::Path::new(trimmed).exists() {
+        return false;
     }
-    let resolved = if trimmed.to_ascii_lowercase().ends_with(".lnk") {
-        resolve_lnk_shortcut(trimmed)
-            .map(|(t, _, _)| t)
-            .unwrap_or_default()
-    } else {
-        trimmed.to_string()
-    };
-    if !resolved.to_ascii_lowercase().ends_with(".exe") || !std::path::Path::new(&resolved).exists() {
-        return;
-    }
-    let canonical = std::fs::canonicalize(&resolved)
+    let canonical = std::fs::canonicalize(trimmed)
         .ok()
         .and_then(|p| p.to_str().map(|s| s.trim_start_matches(r"\\?\").to_string()))
-        .unwrap_or(resolved);
+        .unwrap_or_else(|| trimmed.to_string());
     let key_path = w!(r"Software\Microsoft\DirectX\UserGpuPreferences");
     let name_w: Vec<u16> = canonical.encode_utf16().chain(std::iter::once(0)).collect();
-    let val_w: Vec<u16> = "GpuPreference=2;\0".encode_utf16().collect();
+    let val_str = format!("GpuPreference={preference};\0");
+    let val_w: Vec<u16> = val_str.encode_utf16().collect();
     unsafe {
         let mut hkey = HKEY::default();
         if RegCreateKeyExW(
@@ -1230,10 +1225,223 @@ pub fn ensure_high_perf_gpu_preference(exe_or_lnk_path: &str) {
         .is_ok()
         {
             let bytes = std::slice::from_raw_parts(val_w.as_ptr() as *const u8, val_w.len() * 2);
-            let _ = RegSetValueExW(hkey, PCWSTR(name_w.as_ptr()), Some(0), REG_SZ, Some(bytes));
+            let ok = RegSetValueExW(hkey, PCWSTR(name_w.as_ptr()), Some(0), REG_SZ, Some(bytes)).is_ok();
             let _ = RegCloseKey(hkey);
+            return ok;
         }
     }
+    false
+}
+
+/// Pins all installed Lively Wallpaper executables (UI + WebView2/CEF/MPV/VLC wallpaper players)
+/// to Power Saving (iGPU, `GpuPreference=1;`) so animated wallpapers never wake, lock, or block
+/// Eco ↔ Standard/Optimized discrete GPU switching.
+pub fn pin_lively_wallpaper_to_igpu(lively_dir_override: Option<&Path>) -> usize {
+    let mut candidate_roots: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(dir) = lively_dir_override {
+        candidate_roots.push(dir.to_path_buf());
+    }
+    candidate_roots.push(std::path::PathBuf::from(r"C:\Program Files\Lively Wallpaper"));
+    candidate_roots.push(std::path::PathBuf::from(r"C:\Program Files (x86)\Lively Wallpaper"));
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        candidate_roots.push(Path::new(&local).join("Programs").join("Lively Wallpaper"));
+    }
+
+    let rel_exes = [
+        "Lively.exe",
+        r"Plugins\WebView2\Lively.Player.WebView2.exe",
+        r"Plugins\Cef\Lively.Player.CefSharp.exe",
+        r"Plugins\Cef\CefSharp.BrowserSubprocess.exe",
+        r"Plugins\Mpv\mpv.exe",
+        r"Plugins\libvlc\Lively.Player.Vlc.exe",
+        r"Plugins\UI\Lively.UI.WinUI.exe",
+    ];
+
+    let mut pinned = 0usize;
+    let mut visited = BTreeSet::new();
+    for root in candidate_roots {
+        if !root.is_dir() {
+            continue;
+        }
+        let norm_root = root.to_string_lossy().to_ascii_lowercase();
+        if !visited.insert(norm_root) {
+            continue;
+        }
+        for rel in rel_exes {
+            let full = root.join(rel);
+            if full.is_file() {
+                if let Some(s) = full.to_str() {
+                    if set_app_gpu_preference(s, 1) {
+                        pinned += 1;
+                    }
+                }
+            }
+        }
+    }
+    pinned
+}
+
+/// Detects whether Lively Wallpaper is currently running, pins all of its executables to iGPU,
+/// and cleanly releases its desktop `WorkerW` DXGI/WebView2/MPV handles before an ACPI/PnP
+/// GPU hardware switch. Returns `Some(lively_exe_path)` if Lively was active so it can be
+/// automatically resumed right after the GPU switch finishes.
+pub fn suspend_lively_for_gpu_switch() -> Option<String> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
+    );
+
+    let mut lively_exe_path: Option<String> = None;
+    let mut lively_dir: Option<std::path::PathBuf> = None;
+    let mut watchdog_pids: Vec<u32> = Vec::new();
+    let mut lively_core_pids: Vec<u32> = Vec::new();
+    let mut lively_child_pids: Vec<u32> = Vec::new();
+
+    for (pid, proc_info) in sys.processes() {
+        let name_lower = proc_info.name().to_string_lossy().to_ascii_lowercase();
+        let exe_str = proc_info
+            .exe()
+            .and_then(|p| p.to_str())
+            .unwrap_or("")
+            .to_string();
+        let exe_lower = exe_str.to_ascii_lowercase();
+        let in_lively_dir = exe_lower.contains("lively wallpaper") || exe_lower.contains(r"\lively\");
+
+        if name_lower == "lively.watchdog.exe" {
+            watchdog_pids.push(pid.as_u32());
+        } else if name_lower == "lively.exe" {
+            lively_core_pids.push(pid.as_u32());
+            if !exe_str.is_empty() {
+                lively_dir = Path::new(&exe_str).parent().map(|p| p.to_path_buf());
+                lively_exe_path = Some(exe_str);
+            }
+        } else if name_lower.starts_with("lively.") || in_lively_dir {
+            lively_child_pids.push(pid.as_u32());
+            if lively_dir.is_none() && in_lively_dir {
+                // Walk up from Plugins/<player>/... to find Lively.exe root
+                let mut cur = Path::new(&exe_str).parent();
+                while let Some(d) = cur {
+                    if d.join("Lively.exe").is_file() {
+                        lively_dir = Some(d.to_path_buf());
+                        if lively_exe_path.is_none() {
+                            lively_exe_path = d.join("Lively.exe").to_str().map(|s| s.to_string());
+                        }
+                        break;
+                    }
+                    cur = d.parent();
+                }
+            }
+        }
+    }
+
+    if watchdog_pids.is_empty() && lively_core_pids.is_empty() && lively_child_pids.is_empty() {
+        let _ = pin_lively_wallpaper_to_igpu(None);
+        return None;
+    }
+
+    // Also locate WebView2 GPU renderer subprocesses spawned directly by Lively.Player.WebView2.exe
+    let lively_parent_set: BTreeSet<u32> = lively_core_pids
+        .iter()
+        .chain(lively_child_pids.iter())
+        .copied()
+        .collect();
+    let mut webview_child_pids: Vec<u32> = Vec::new();
+    for (pid, proc_info) in sys.processes() {
+        if let Some(parent) = proc_info.parent() {
+            if lively_parent_set.contains(&parent.as_u32()) {
+                let n = proc_info.name().to_string_lossy().to_ascii_lowercase();
+                if n.contains("webview2") || n.contains("mpv") || n.contains("cefsharp") {
+                    webview_child_pids.push(pid.as_u32());
+                }
+            }
+        }
+    }
+
+    // Pin Lively executables to Power Saving (iGPU) before restarting it
+    let _ = pin_lively_wallpaper_to_igpu(lively_dir.as_deref());
+
+    // Stop Watchdog first so it doesn't interfere, then Lively core & players/renderers
+    for pid in watchdog_pids
+        .into_iter()
+        .chain(lively_core_pids)
+        .chain(lively_child_pids)
+        .chain(webview_child_pids)
+    {
+        let _ = terminate_user_process(pid);
+    }
+
+    // Give DWM/DXGI a moment to release all desktop WorkerW GPU swapchains
+    std::thread::sleep(Duration::from_millis(450));
+
+    lively_exe_path.or_else(|| {
+        let fallback = Path::new(r"C:\Program Files\Lively Wallpaper\Lively.exe");
+        fallback.is_file().then(|| fallback.to_string_lossy().to_string())
+    })
+}
+
+/// Smoothly relaunches Lively Wallpaper in the standard (unelevated) desktop Explorer session
+/// after a GPU hardware switch completes, so animated wallpapers resume cleanly on the iGPU.
+pub fn resume_lively_after_gpu_switch(lively_exe: String) {
+    if lively_exe.trim().is_empty() || !Path::new(&lively_exe).is_file() {
+        return;
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(900));
+        // Launching via explorer.exe delegates to the unelevated desktop shell token!
+        let _ = Command::new("explorer.exe")
+            .arg(&lively_exe)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+    });
+}
+
+/// Stops NVIDIA Display & LocalSystem container services cleanly before entering Eco mode
+/// (matching G-Helper's `StopNVService`), releasing driver locks so ACPI `GPU_ECO=1` succeeds.
+pub fn stop_nvidia_container_services() {
+    for svc in ["NvContainerLocalSystem", "NVDisplay.ContainerLocalSystem"] {
+        let _ = Command::new("net.exe")
+            .args(["stop", svc, "/y"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+    }
+}
+
+/// Restarts NVIDIA Display & LocalSystem container services after waking the dGPU from Eco
+/// (matching G-Helper's `RestartNVService`) so NVIDIA Optimus immediately binds the woken RTX dGPU
+/// and routes newly launched games to the discrete GPU without requiring a Windows reboot.
+pub fn restart_nvidia_container_services() {
+    for svc in ["NVDisplay.ContainerLocalSystem", "NvContainerLocalSystem"] {
+        let _ = Command::new("net.exe")
+            .args(["stop", svc, "/y"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+    }
+    std::thread::sleep(Duration::from_millis(350));
+    for svc in ["NVDisplay.ContainerLocalSystem", "NvContainerLocalSystem"] {
+        let _ = Command::new("net.exe")
+            .args(["start", svc])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+    }
+}
+
+pub fn ensure_high_perf_gpu_preference(exe_or_lnk_path: &str) {
+    let trimmed = exe_or_lnk_path.trim().trim_matches('"');
+    if trimmed.is_empty() {
+        return;
+    }
+    let resolved = if trimmed.to_ascii_lowercase().ends_with(".lnk") {
+        resolve_lnk_shortcut(trimmed)
+            .map(|(t, _, _)| t)
+            .unwrap_or_default()
+    } else {
+        trimmed.to_string()
+    };
+    let _ = set_app_gpu_preference(&resolved, 2);
 }
 
 /// Launches a game executable or `.lnk`/`.url` shortcut directly (resolving `.lnk` target,

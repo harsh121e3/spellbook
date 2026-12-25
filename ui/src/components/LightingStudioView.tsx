@@ -11,7 +11,26 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../api";
-import { THEMES } from "../themes";
+import abyssArt from "../assets/crests/abyssal-deep.jpg";
+import wyrmArt from "../assets/crests/alabaster-wyrm.jpg";
+import sorceressArt from "../assets/crests/arcane-sorceress.jpg";
+import vampireArt from "../assets/crests/crimson-nocturne.jpg";
+import roninArt from "../assets/crests/neon-ronin.jpg";
+import {
+  SPECIAL_THEME_LIGHTING,
+  THEMES,
+  isSpecialTheme,
+  loadWyrmOverrides,
+  type SpecialThemeId,
+} from "../themes";
+
+const SPECIAL_CREST_THUMB: Record<SpecialThemeId, string> = {
+  "alabaster-wyrm": wyrmArt,
+  arcane: sorceressArt,
+  "crimson-nocturne": vampireArt,
+  "abyssal-deep": abyssArt,
+  "neon-ronin": roninArt,
+};
 import type {
   AuraConfig,
   AuraMode,
@@ -409,6 +428,23 @@ export function LightingStudioView({
   };
 
   const activeThemeObj = THEMES.find((t) => t.id === config.theme);
+  const specialLightBase = !activeCustomTheme && isSpecialTheme(config.theme) ? SPECIAL_THEME_LIGHTING[config.theme] : null;
+  const specialLight = useMemo(() => {
+    if (!specialLightBase) return null;
+    if (specialLightBase.themeId === "alabaster-wyrm") {
+      const ov = loadWyrmOverrides();
+      return { ...specialLightBase, color1: ov.pearlHex, color2: ov.cyanHex };
+    }
+    return specialLightBase;
+  }, [specialLightBase]);
+  const isSpecialLightActive = Boolean(
+    specialLight &&
+      !isAccentSync &&
+      mode === specialLight.mode &&
+      color1 === specialLight.color1.toUpperCase() &&
+      color2 === specialLight.color2.toUpperCase(),
+  );
+
   const vibes: { name: string; c1: string; c2: string; mode: AuraMode }[] = [
     {
       name: "Match Theme",
@@ -416,13 +452,9 @@ export function LightingStudioView({
       c2: activeCustomTheme?.secondary ?? activeThemeObj?.secondary ?? "#5EEAD4",
       mode: "dualwave",
     },
-    { name: "Alabaster Wyrm", c1: "#E8F4FF", c2: "#7AD7F0", mode: "aurora" },
-    { name: "Abyssal Tide", c1: "#0284C7", c2: "#38E8FF", mode: "aurora" },
-    { name: "Vampire Blood", c1: "#2A0611", c2: "#F43F5E", mode: "heartbeat" },
-    { name: "Arcane Emerald", c1: "#7C3AED", c2: "#34D399", mode: "keypressripple" },
-    { name: "Arcane Rose", c1: "#7C3AED", c2: "#F472B6", mode: "dualwave" },
-    { name: "Dragon Ember", c1: "#7F1D1D", c2: "#FF6B1A", mode: "ember" },
-    { name: "Cyber Glitch", c1: "#00F0FF", c2: "#FF2A85", mode: "cyberflicker" },
+    { name: "Arctic Ice", c1: "#E0F2FE", c2: "#38BDF8", mode: "aurora" },
+    { name: "Solar Ember", c1: "#7F1D1D", c2: "#FF6B1A", mode: "ember" },
+    { name: "Neon Pulse", c1: "#38BDF8", c2: "#C084FC", mode: "dualwave" },
     { name: "Velocity WPM", c1: "#1D4ED8", c2: "#00F0FF", mode: "typingheat" },
     { name: "Screen Sync", c1: "#00F0FF", c2: "#C892FF", mode: "ambientsync" },
     { name: "Rainbow", c1: "#FF2E4C", c2: "#00F0FF", mode: "colorcycle" },
@@ -538,9 +570,94 @@ export function LightingStudioView({
                 <Sparkles size={15} style={{ color: "var(--accent)" }} /> Effect &amp; Hardware
               </span>
               <span className="status-pill" style={{ fontSize: 10.5 }}>
-                {isAccentSync ? "Windows Accent" : LIGHT_MODES.find((m) => m.id === mode)?.label ?? mode}
+                {isSpecialLightActive && specialLight
+                  ? `✦ ${specialLight.effectName}`
+                  : isAccentSync
+                    ? "Windows Accent"
+                    : LIGHT_MODES.find((m) => m.id === mode)?.label ?? mode}
               </span>
             </div>
+
+            {/* DYNAMIC THEME-EXCLUSIVE EFFECT — ONLY POPS UP WHEN ONE OF THE 5 SPECIAL THEMES IS ACTIVE */}
+            {specialLight && (
+              <button
+                type="button"
+                className={`theme-exclusive-light-card ${isSpecialLightActive ? "active" : ""}`}
+                onClick={() => {
+                  commitAura(
+                    {
+                      accent_sync: false,
+                      mode: specialLight.mode,
+                      speed: specialLight.speed,
+                      color1_hex: specialLight.color1,
+                      color2_hex: specialLight.color2,
+                      brightness: config.aura.brightness === 0 ? 2 : config.aura.brightness,
+                    },
+                    true,
+                  );
+                  setSlotFeedback(`Applied ${specialLight.effectName}`);
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                  <img
+                    src={SPECIAL_CREST_THUMB[specialLight.themeId]}
+                    alt={specialLight.themeName}
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: "50%",
+                      objectFit: "cover",
+                      border: `1.5px solid ${specialLight.badgeColor}`,
+                      boxShadow: `0 0 12px ${specialLight.color2}66`,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <span style={{ fontSize: 12.5, fontWeight: 800, color: "var(--text-primary)" }}>
+                        ✦ {specialLight.effectName}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: 9,
+                          fontWeight: 800,
+                          letterSpacing: "0.08em",
+                          textTransform: "uppercase",
+                          padding: "1.5px 6px",
+                          borderRadius: 999,
+                          background: `color-mix(in srgb, ${specialLight.badgeColor} 22%, rgba(0,0,0,0.45))`,
+                          border: `1px solid ${specialLight.badgeColor}88`,
+                          color: specialLight.badgeColor,
+                        }}
+                      >
+                        {specialLight.themeName} Exclusive
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 10.5, color: "var(--text-muted)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {specialLight.desc}
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 7, flexShrink: 0 }}>
+                  <span
+                    style={{
+                      width: 24,
+                      height: 11,
+                      borderRadius: 99,
+                      background: `linear-gradient(90deg, ${specialLight.color1}, ${specialLight.color2})`,
+                      border: "1px solid rgba(255,255,255,0.34)",
+                      boxShadow: `0 0 10px ${specialLight.color2}66`,
+                    }}
+                  />
+                  <span
+                    className={`status-pill ${isSpecialLightActive ? "accent" : ""}`}
+                    style={{ fontSize: 10, padding: "2px 8px" }}
+                  >
+                    {isSpecialLightActive ? "Active" : "Apply"}
+                  </span>
+                </div>
+              </button>
+            )}
 
             <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
               {EFFECT_GROUPS.map((grp) => {

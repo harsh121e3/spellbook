@@ -48,10 +48,13 @@ use crate::services::AsusServicesStatus;
 use crate::system_info::{
     browse_for_game_exe, ensure_high_perf_gpu_preference, get_lcd_brightness,
     get_start_with_windows, is_process_elevated, is_protected_system_process, launch_game_exe,
-    list_running_app_exes, query_battery_health, query_device_model_and_bios, query_gpu_inventory,
-    query_nvidia_dgpu_pnp_status, query_process_name_by_pid, query_windows_accent_hex,
-    recover_nvidia_dgpu_pnp, scan_installed_games, set_lcd_brightness, set_start_with_windows,
-    terminate_user_process, BatteryHealthInfo, GpuInventory, InstalledGame,
+    list_running_app_exes, pin_lively_wallpaper_to_igpu, query_battery_health,
+    query_device_model_and_bios, query_gpu_inventory, query_nvidia_dgpu_pnp_status,
+    query_process_name_by_pid, query_windows_accent_hex, recover_nvidia_dgpu_pnp,
+    restart_nvidia_container_services, resume_lively_after_gpu_switch, scan_installed_games,
+    set_lcd_brightness, set_start_with_windows, stop_nvidia_container_services,
+    suspend_lively_for_gpu_switch, terminate_user_process, BatteryHealthInfo, GpuInventory,
+    InstalledGame,
 };
 use crate::telemetry::{
     logical_drives_bitmask, open_drive_in_explorer, read_power_source, sample_storage_and_drives,
@@ -201,6 +204,17 @@ impl SpellbookBackend {
         let is_amd_cpu = cpu_brand.to_ascii_lowercase().contains("amd")
             || cpu_brand.to_ascii_lowercase().contains("ryzen");
         let gpu_inventory = query_gpu_inventory(is_amd_cpu);
+
+        // Proactively pin Lively Wallpaper executables to Power Saving (iGPU) on startup
+        // so desktop video wallpapers never hold the discrete GPU awake or interfere with Eco switching.
+        std::thread::spawn(|| {
+            let pinned = pin_lively_wallpaper_to_igpu(None);
+            if pinned > 0 {
+                append_log(&format!(
+                    "Pinned {pinned} Lively Wallpaper executable(s) to Power Saving (iGPU)"
+                ));
+            }
+        });
 
         let (initial_ps, _) = read_power_source(&acpi);
         let initial_on_ac = initial_ps != PowerSource::Battery;
@@ -891,23 +905,33 @@ impl SpellbookBackend {
                         hw_mux_ultimate: self.acpi.get_gpu_mux_ultimate(),
                     };
                 }
+                let suspended_lively = suspend_lively_for_gpu_switch();
                 if self.gpu_inventory.is_nvidia_gpu {
                     crate::nvml::shutdown_for_eco();
+                    stop_nvidia_container_services();
                 }
                 let r = self.acpi.set_gpu_eco(true);
                 let mut confirmed_eco = false;
-                for attempt in 0..6 {
-                    std::thread::sleep(Duration::from_millis(300));
+                for attempt in 0..7 {
+                    std::thread::sleep(Duration::from_millis(320));
                     if self.acpi.get_gpu_eco() == Some(true) {
                         confirmed_eco = true;
                         break;
                     }
-                    if attempt == 2 {
+                    if attempt == 2 || attempt == 4 {
                         let _ = self.acpi.set_gpu_eco(true);
                     }
                 }
+                if !confirmed_eco && self.gpu_inventory.is_nvidia_gpu {
+                    restart_nvidia_container_services();
+                    crate::nvml::resume_from_eco();
+                }
+                let lively_restarted = suspended_lively.is_some();
+                if let Some(lively_exe) = suspended_lively {
+                    resume_lively_after_gpu_switch(lively_exe);
+                }
                 append_log(&format!(
-                    "set_gpu_mode(Eco): acpi={r:?}, confirmed_eco={confirmed_eco}"
+                    "set_gpu_mode(Eco): acpi={r:?}, confirmed_eco={confirmed_eco}, lively_restarted={lively_restarted}"
                 ));
                 let mut cfg = self.config.lock().expect("config mutex poisoned");
                 cfg.gpu_mode = if confirmed_eco {
@@ -917,7 +941,11 @@ impl SpellbookBackend {
                 };
                 let _ = cfg.save();
                 let msg = if confirmed_eco {
-                    "Dedicated dGPU physically powered OFF — Eco mode verified active.".to_string()
+                    if lively_restarted {
+                        "Dedicated dGPU physically powered OFF (Eco verified) — Lively Wallpaper pinned to iGPU & resumed.".to_string()
+                    } else {
+                        "Dedicated dGPU physically powered OFF — Eco mode verified active.".to_string()
+                    }
                 } else {
                     "Could not power off the dGPU — an open app (game, browser, or external HDMI/USB-C display) is holding it awake. Close GPU apps and click Eco again.".to_string()
                 };
@@ -936,28 +964,43 @@ impl SpellbookBackend {
                 } else {
                     (None, true, 0)
                 };
+                let mut lively_restarted = false;
                 let r = if hw_eco || !nv_healthy_before {
+                    let suspended_lively = suspend_lively_for_gpu_switch();
+                    lively_restarted = suspended_lively.is_some();
                     let res = self.acpi.set_gpu_eco(false);
-                    for attempt in 0..6 {
-                        std::thread::sleep(Duration::from_millis(280));
+                    for attempt in 0..8 {
+                        std::thread::sleep(Duration::from_millis(320));
                         if self.acpi.get_gpu_eco() == Some(false) {
                             break;
                         }
-                        if attempt == 2 {
+                        if attempt == 2 || attempt == 5 {
                             let _ = self.acpi.set_gpu_eco(false);
                         }
                     }
+                    std::thread::sleep(Duration::from_millis(450));
                     dgpu_attached = self.ensure_dgpu_present_after_wake();
                     if self.gpu_inventory.is_nvidia_gpu {
+                        // Restart NVIDIA Display & LocalSystem containers (matching G-Helper) so
+                        // Windows Optimus / DXGI immediately binds the woken RTX dGPU for games.
+                        restart_nvidia_container_services();
+                        std::thread::sleep(Duration::from_millis(350));
+                        if !dgpu_attached {
+                            dgpu_attached = self.ensure_dgpu_present_after_wake();
+                        }
                         crate::nvml::resume_from_eco();
+                    }
+                    if let Some(lively_exe) = suspended_lively {
+                        resume_lively_after_gpu_switch(lively_exe);
                     }
                     res
                 } else {
+                    let _ = pin_lively_wallpaper_to_igpu(None);
                     Ok(1)
                 };
                 let live_eco = self.acpi.get_gpu_eco();
                 append_log(&format!(
-                    "set_gpu_mode(Standard): hw_eco_before={hw_eco}, nv_healthy_before={nv_healthy_before}(prob={nv_prob_before}), eco_off={r:?}, live_eco={live_eco:?}, dgpu_attached={dgpu_attached}"
+                    "set_gpu_mode(Standard): hw_eco_before={hw_eco}, nv_healthy_before={nv_healthy_before}(prob={nv_prob_before}), eco_off={r:?}, live_eco={live_eco:?}, dgpu_attached={dgpu_attached}, lively_restarted={lively_restarted}"
                 ));
                 let mut cfg = self.config.lock().expect("config mutex poisoned");
                 cfg.gpu_mode = GpuMode::Standard;
@@ -967,7 +1010,11 @@ impl SpellbookBackend {
                 } else if self.gpu_inventory.is_amd_dgpu {
                     "Hybrid AMD SmartShift (Standard) active — Radeon dGPU wakes for games and sleeps when idle."
                 } else if self.gpu_inventory.is_nvidia_gpu {
-                    "Hybrid NVIDIA Optimus (Standard) active — RTX dGPU verified online & ready for games."
+                    if lively_restarted {
+                        "Hybrid NVIDIA Optimus (Standard) active — RTX dGPU woken, NVIDIA services refreshed & Lively Wallpaper pinned to iGPU."
+                    } else {
+                        "Hybrid NVIDIA Optimus (Standard) active — RTX dGPU verified online & ready for games."
+                    }
                 } else {
                     "Hybrid Graphics (Standard) active — dGPU wakes for games and sleeps when idle."
                 };
@@ -994,37 +1041,51 @@ impl SpellbookBackend {
                 }
                 let (ps, _) = read_power_source(&self.acpi);
                 let want_eco = ps == PowerSource::Battery;
-                if want_eco && self.gpu_inventory.is_nvidia_gpu {
-                    crate::nvml::shutdown_for_eco();
-                }
                 let mut dgpu_attached = true;
+                let mut lively_restarted = false;
                 let nv_unhealthy = !want_eco
                     && self.gpu_inventory.is_nvidia_gpu
                     && !query_nvidia_dgpu_pnp_status().1;
                 let r = if hw_eco != want_eco || nv_unhealthy {
+                    let suspended_lively = suspend_lively_for_gpu_switch();
+                    lively_restarted = suspended_lively.is_some();
+                    if want_eco && self.gpu_inventory.is_nvidia_gpu {
+                        crate::nvml::shutdown_for_eco();
+                        stop_nvidia_container_services();
+                    }
                     let res = self.acpi.set_gpu_eco(want_eco);
-                    for attempt in 0..6 {
-                        std::thread::sleep(Duration::from_millis(300));
+                    for attempt in 0..8 {
+                        std::thread::sleep(Duration::from_millis(320));
                         if self.acpi.get_gpu_eco() == Some(want_eco) {
                             break;
                         }
-                        if attempt == 2 {
+                        if attempt == 2 || attempt == 5 {
                             let _ = self.acpi.set_gpu_eco(want_eco);
                         }
                     }
                     if !want_eco {
+                        std::thread::sleep(Duration::from_millis(450));
                         dgpu_attached = self.ensure_dgpu_present_after_wake();
                         if self.gpu_inventory.is_nvidia_gpu {
+                            restart_nvidia_container_services();
+                            std::thread::sleep(Duration::from_millis(350));
+                            if !dgpu_attached {
+                                dgpu_attached = self.ensure_dgpu_present_after_wake();
+                            }
                             crate::nvml::resume_from_eco();
                         }
                     }
+                    if let Some(lively_exe) = suspended_lively {
+                        resume_lively_after_gpu_switch(lively_exe);
+                    }
                     res
                 } else {
+                    let _ = pin_lively_wallpaper_to_igpu(None);
                     Ok(1)
                 };
                 let live_eco = self.acpi.get_gpu_eco();
                 append_log(&format!(
-                    "set_gpu_mode(Optimized): on_battery={want_eco}, acpi={r:?}, live_eco={live_eco:?}, dgpu_attached={dgpu_attached}"
+                    "set_gpu_mode(Optimized): on_battery={want_eco}, acpi={r:?}, live_eco={live_eco:?}, dgpu_attached={dgpu_attached}, lively_restarted={lively_restarted}"
                 ));
                 let mut cfg = self.config.lock().expect("config mutex poisoned");
                 cfg.gpu_mode = GpuMode::Optimized;
@@ -1062,9 +1123,13 @@ impl SpellbookBackend {
                     };
                 }
                 if hw_eco {
+                    let suspended_lively = suspend_lively_for_gpu_switch();
                     let _ = self.acpi.set_gpu_eco(false);
                     std::thread::sleep(Duration::from_millis(700));
                     if self.acpi.get_gpu_eco() == Some(true) {
+                        if let Some(lively_exe) = suspended_lively {
+                            resume_lively_after_gpu_switch(lively_exe);
+                        }
                         append_log("set_gpu_mode(Ultimate) aborted: dGPU stayed in Eco");
                         let cfg = self.get_config();
                         return GpuSwitchResult {
@@ -1734,17 +1799,41 @@ impl SpellbookBackend {
                 && self.acpi.is_connected()
                 && self.acpi.get_gpu_mux_ultimate() != Some(true)
             {
-                if want_eco {
+                let suspended_lively = suspend_lively_for_gpu_switch();
+                let lively_restarted = suspended_lively.is_some();
+                if want_eco && self.gpu_inventory.is_nvidia_gpu {
                     crate::nvml::shutdown_for_eco();
+                    stop_nvidia_container_services();
                 }
                 let r = self.acpi.set_gpu_eco(want_eco);
+                for attempt in 0..6 {
+                    std::thread::sleep(Duration::from_millis(300));
+                    if self.acpi.get_gpu_eco() == Some(want_eco) {
+                        break;
+                    }
+                    if attempt == 2 {
+                        let _ = self.acpi.set_gpu_eco(want_eco);
+                    }
+                }
+                if want_eco && self.acpi.get_gpu_eco() != Some(true) && self.gpu_inventory.is_nvidia_gpu {
+                    restart_nvidia_container_services();
+                    crate::nvml::resume_from_eco();
+                }
                 if !want_eco {
                     std::thread::sleep(Duration::from_millis(450));
                     let _ = self.ensure_dgpu_present_after_wake();
-                    crate::nvml::resume_from_eco();
+                    if self.gpu_inventory.is_nvidia_gpu {
+                        restart_nvidia_container_services();
+                        std::thread::sleep(Duration::from_millis(300));
+                        let _ = self.ensure_dgpu_present_after_wake();
+                        crate::nvml::resume_from_eco();
+                    }
+                }
+                if let Some(lively_exe) = suspended_lively {
+                    resume_lively_after_gpu_switch(lively_exe);
                 }
                 append_log(&format!(
-                    "Optimized GPU AC/Battery switch: on_ac={on_ac} -> eco={want_eco}, res={r:?}"
+                    "Optimized GPU AC/Battery switch: on_ac={on_ac} -> eco={want_eco}, res={r:?}, lively_restarted={lively_restarted}"
                 ));
                 notices.push(WatcherNotice {
                     key: "gpu_mode".into(),
