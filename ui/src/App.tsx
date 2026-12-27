@@ -60,6 +60,7 @@ import {
   CyberCockpitHome,
   FantasyGrimoireHome,
   GHelperFocusHome,
+  ZenMinimalHome,
   type HomeLayoutSharedProps,
 } from "./components/HomeLayouts";
 import { HomeVitalsDeck } from "./components/HomeVitalsDeck";
@@ -1424,9 +1425,11 @@ export function App() {
               ? "grimoire"
               : rawLayout === "cyber"
                 ? "cyber"
-                : rawLayout === "classic"
-                  ? "classic"
-                  : "focus";
+                : rawLayout === "zen"
+                  ? "zen"
+                  : rawLayout === "focus"
+                    ? "focus"
+                    : "classic";
           const mageMood =
             config.performance_mode === "turbo" || (tel.cpu_temp_c ?? 0) >= 78
               ? "overdrive"
@@ -1482,11 +1485,15 @@ export function App() {
           if (homeLayout === "cyber") {
             return <CyberCockpitHome {...sharedHomeProps} />;
           }
+          if (homeLayout === "zen") {
+            return <ZenMinimalHome {...sharedHomeProps} />;
+          }
 
           return (
           <div className="grimoire-home">
-            {/* 3-Column Hero Row with Animated Energy Conduits linking CPU ⇄ Mage ⇄ GPU */}
+            {/* 3-Column Hero Row with Soft Altar Stage Aura & Animated Energy Conduits */}
             <section className="hero-row" style={{ position: "relative" }}>
+              <div className="altar-hero-aura" aria-hidden="true" />
               <svg
                 className="hero-conduit-svg"
                 viewBox="0 0 1000 220"
@@ -1544,15 +1551,24 @@ export function App() {
                 <polygon points="675,84 679,88 675,92 671,88" fill="var(--accent-2)" fillOpacity={tel.gpu_temp_c != null ? "0.7" : "0.35"} />
               </svg>
 
-              <GrimoireGauge
-                label="CPU"
-                tempC={tel.cpu_temp_c}
-                watts={tel.cpu_watts}
-                rpm={tel.cpu_fan_rpm}
-                percent={cpuPct}
-                theme={effectiveThemeId}
-                sparkline={cpuSpark}
-              />
+              <div
+                role="button"
+                tabIndex={0}
+                className="altar-gauge-hit"
+                title="Open Performance & Fan Curves"
+                onClick={() => setPage("performance")}
+                onKeyDown={(e) => e.key === "Enter" && setPage("performance")}
+              >
+                <GrimoireGauge
+                  label="CPU"
+                  tempC={tel.cpu_temp_c}
+                  watts={tel.cpu_watts}
+                  rpm={tel.cpu_fan_rpm}
+                  percent={cpuPct}
+                  theme={effectiveThemeId}
+                  sparkline={cpuSpark}
+                />
+              </div>
 
               <PortalEmblem
                 theme={effectiveThemeId}
@@ -1577,25 +1593,37 @@ export function App() {
                 }
               />
 
-              <GrimoireGauge
-                label="GPU"
-                tempC={tel.gpu_temp_c}
-                statusSub={gpuSub}
-                watts={tel.gpu_watts}
-                rpm={tel.gpu_fan_rpm}
-                percent={gpuPct}
-                theme={effectiveThemeId}
-                secondary
-                sparkline={gpuSpark}
-              />
+              <div
+                role="button"
+                tabIndex={0}
+                className="altar-gauge-hit"
+                title="Open Display & GPU Controls"
+                onClick={() => setPage("display")}
+                onKeyDown={(e) => e.key === "Enter" && setPage("display")}
+              >
+                <GrimoireGauge
+                  label="GPU"
+                  tempC={tel.gpu_temp_c}
+                  statusSub={gpuSub}
+                  watts={tel.gpu_watts}
+                  rpm={tel.gpu_fan_rpm}
+                  percent={gpuPct}
+                  theme={effectiveThemeId}
+                  secondary
+                  sparkline={gpuSpark}
+                />
+              </div>
             </section>
 
-            {/* 5-Card Control Dock */}
+            {/* Refined 5-Card Sculpted Control Dock */}
             <section className="control-dock">
               {/* 1. Power Profile */}
               <div className="dock-card">
-                <div className="dock-label">
-                  <Zap size={12} /> {lore.dockTitles?.power ?? "Power Profile"}
+                <div className="dock-head-row">
+                  <div className="dock-label">
+                    <Zap size={12} /> {lore.dockTitles?.power ?? "Power Profile"}
+                  </div>
+                  <span className="dock-head-val">{activeProfile.spl_watts}W</span>
                 </div>
                 <div className="dock-pills">
                   {(["silent", "balanced", "turbo"] as const).map((m) => (
@@ -1613,17 +1641,28 @@ export function App() {
                   {tel.manual_override_active
                     ? "Manual override active"
                     : config.automation.enabled && !config.automation.paused
-                      ? "Auto profiles armed"
-                      : `Limit: ${activeProfile.spl_watts}W / ${activeProfile.fppt_watts}W`}
+                      ? `Auto armed · ${activeProfile.cpu_temp_limit_c}°C cap`
+                      : `Ceiling ${activeProfile.spl_watts}W / ${activeProfile.fppt_watts}W`}
                 </div>
               </div>
 
-              {/* 2. GPU Mode */}
+              {/* 2. GPU Mode (Clean 2x2 Grid — Zero Truncation!) */}
               <div className="dock-card">
-                <div className="dock-label">
-                  <Cpu size={12} /> {lore.dockTitles?.gpu ?? "GPU Mode"}
+                <div className="dock-head-row">
+                  <div className="dock-label">
+                    <Cpu size={12} /> {lore.dockTitles?.gpu ?? "GPU Mode"}
+                  </div>
+                  <span className="dock-head-val secondary">
+                    {muxRebootPending
+                      ? "Reboot"
+                      : tel.hw_gpu_eco === true
+                        ? "0W Eco"
+                        : config.gpu_mode === "ultimate"
+                          ? "MUX"
+                          : "Hybrid"}
+                  </span>
                 </div>
-                <div className="dock-pills">
+                <div className="dock-gpu-grid">
                   {(["eco", "standard", "optimized", "ultimate"] as GpuMode[]).map((g) => {
                     const unsupported =
                       (g === "ultimate" && !caps.supports_gpu_mux) ||
@@ -1633,7 +1672,11 @@ export function App() {
                         key={g}
                         className={`dock-btn ${config.gpu_mode === g ? "active-2" : ""}`}
                         disabled={gpuBusy || unsupported}
-                        style={unsupported ? { opacity: 0.42, cursor: "not-allowed" } : undefined}
+                        style={{
+                          padding: "5px 4px",
+                          fontSize: 11,
+                          ...(unsupported ? { opacity: 0.4, cursor: "not-allowed" } : {}),
+                        }}
                         title={
                           unsupported
                             ? `${g[0].toUpperCase() + g.slice(1)} is not supported by this laptop's BIOS`
@@ -1646,27 +1689,17 @@ export function App() {
                     );
                   })}
                 </div>
-                <div className="dock-sub">
-                  {muxRebootPending
-                    ? "⚠ MUX change pending — restart Windows"
-                    : tel.hw_gpu_eco === true
-                      ? "HW: dGPU OFF (Eco saving battery)"
-                      : config.gpu_mode === "optimized"
-                        ? "Optimized: Std on AC · Eco on Bat"
-                        : config.gpu_mode === "ultimate"
-                          ? "Direct MUX dGPU (reboot required)"
-                          : caps.is_amd_dgpu
-                            ? "HW: Hybrid AMD SmartShift"
-                            : caps.is_nvidia_gpu === false
-                              ? "HW: Hybrid Graphics"
-                              : "HW: Hybrid NVIDIA Optimus"}
-                </div>
               </div>
 
               {/* 3. Display Refresh */}
               <div className="dock-card">
-                <div className="dock-label">
-                  <Monitor size={12} /> {lore.dockTitles?.display ?? "Display Refresh"}
+                <div className="dock-head-row">
+                  <div className="dock-label">
+                    <Monitor size={12} /> {lore.dockTitles?.display ?? "Display"}
+                  </div>
+                  <span className="dock-head-val">
+                    {caps.display.current_hz} Hz{config.screen_overdrive ? " · OD" : ""}
+                  </span>
                 </div>
                 <div className="dock-pills">
                   {caps.display.available_hz.map((hz) => (
@@ -1697,14 +1730,19 @@ export function App() {
                   )}
                 </div>
                 <div className="dock-sub">
-                  {caps.display.width}×{caps.display.height} · GameVisual: {config.visual_mode.toUpperCase()}
+                  {caps.display.width}×{caps.display.height} · {config.visual_mode[0].toUpperCase() + config.visual_mode.slice(1)}
                 </div>
               </div>
 
               {/* 4. Battery Cap */}
               <div className="dock-card">
-                <div className="dock-label">
-                  <BatteryCharging size={12} /> {lore.dockTitles?.battery ?? "Battery Cap"}
+                <div className="dock-head-row">
+                  <div className="dock-label">
+                    <BatteryCharging size={12} /> {lore.dockTitles?.battery ?? "Battery Cap"}
+                  </div>
+                  <span className="dock-head-val">
+                    {config.charge_once_to_100 ? "100% Once" : `${config.charge_limit_percent}%`}
+                  </span>
                 </div>
                 <div className="dock-pills">
                   {[60, 80, 100].map((cap) => (
@@ -1719,15 +1757,20 @@ export function App() {
                 </div>
                 <div className="dock-sub">
                   {config.charge_once_to_100
-                    ? `100% Once active (restores ${config.charge_limit_percent}%)`
+                    ? `Restores ${config.charge_limit_percent}% after full`
                     : `Stops charging at ${config.charge_limit_percent}%`}
                 </div>
               </div>
 
-              {/* 5. Light (Renamed from Aura) */}
+              {/* 5. Keyboard Light */}
               <div className="dock-card">
-                <div className="dock-label">
-                  <Sun size={12} /> {lore.dockTitles?.light ?? "Light"}
+                <div className="dock-head-row">
+                  <div className="dock-label">
+                    <Sun size={12} /> {lore.dockTitles?.light ?? "Light"}
+                  </div>
+                  <span className="dock-head-val secondary">
+                    {BRIGHTNESS_LABELS[config.aura.brightness] ?? config.aura.brightness}
+                  </span>
                 </div>
                 <div className="dock-pills">
                   {(
@@ -1746,71 +1789,55 @@ export function App() {
                     </button>
                   ))}
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <input
-                    type="range"
-                    min={0}
-                    max={3}
-                    step={1}
-                    value={config.aura.brightness}
-                    onChange={async (e) =>
-                      setConfig(await api.setAura({ ...config.aura, brightness: Number(e.target.value) }))
-                    }
-                  />
-                  <span style={{ fontSize: 10.5, color: "var(--accent)", fontWeight: 700, minWidth: 26 }}>
-                    {BRIGHTNESS_LABELS[config.aura.brightness] ?? config.aura.brightness}
-                  </span>
+                <div className="dock-pills" style={{ gap: 4 }}>
+                  {[0, 1, 2, 3].map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      className={`dock-btn ${config.aura.brightness === lvl ? "active-2" : ""}`}
+                      style={{ padding: "4px 4px", fontSize: 10 }}
+                      onClick={async () => setConfig(await api.setAura({ ...config.aura, brightness: lvl }))}
+                    >
+                      {BRIGHTNESS_LABELS[lvl]}
+                    </button>
+                  ))}
                 </div>
               </div>
             </section>
 
-            {/* Quick Laptop Controls Strip (fills the Home hub with 1-click daily hardware toggles) */}
-            <section
-              className="card"
-              style={{
-                padding: "9px 14px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                flexWrap: "wrap",
-                gap: 10,
-              }}
-            >
-              {/* Inline Screen Brightness Control */}
-              <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 195, flex: "1 1 210px" }}>
-                <Sun size={14} style={{ color: "var(--accent)", flexShrink: 0 }} />
-                <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
-                  Screen
-                </span>
+            {/* Refined Tactile Utility Bar (Luminous Brightness Pill + Dot-Indicator Hardware Switches) */}
+            <section className="card altar-utility-bar">
+              <div className="altar-luma-pill">
+                <div className="focus-luma-fill" style={{ width: `${Math.max(8, config.screen_brightness)}%` }} />
+                <div className="focus-luma-overlay" style={{ fontSize: 11, padding: "0 11px" }}>
+                  <Sun size={13} />
+                  <span>Screen</span>
+                  <strong>{config.screen_brightness}%</strong>
+                </div>
                 <input
                   type="range"
+                  className="focus-luma-input"
                   min={5}
                   max={100}
                   value={config.screen_brightness}
                   onChange={(e) => handleScreenBrightness(Number(e.target.value))}
-                  style={{ flex: 1 }}
+                  aria-label="Screen Brightness"
                 />
-                <span style={{ fontSize: 11, fontWeight: 800, color: "var(--accent)", minWidth: 32, textAlign: "right" }}>
-                  {config.screen_brightness}%
-                </span>
               </div>
 
-              {/* 1-Click Hardware Toggles */}
-              <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+              <div className="altar-chip-row">
                 <button
                   type="button"
-                  className={`dock-btn ${config.touchpad_enabled ? "active" : ""}`}
-                  style={{ padding: "5px 10px", flex: "none" }}
+                  className={`altar-chip-btn ${config.touchpad_enabled ? "on" : ""}`}
                   title="Toggle Windows Precision TouchPad (Ctrl+Win+F24)"
                   onClick={() => void handleToggleTouchpad()}
                 >
-                  Touchpad: {config.touchpad_enabled ? "On" : "Off"}
+                  <i /> Touchpad: {config.touchpad_enabled ? "On" : "Off"}
                 </button>
 
                 <button
                   type="button"
-                  className={`dock-btn ${micMuted ? "active-2" : ""}`}
-                  style={{ padding: "5px 10px", flex: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
+                  className={`altar-chip-btn ${micMuted ? "on-2" : ""}`}
                   title="Toggle Microphone Mute & M3 LED"
                   onClick={() => void handleToggleMic()}
                 >
@@ -1820,57 +1847,51 @@ export function App() {
 
                 <button
                   type="button"
-                  className={`dock-btn ${config.fn_lock ? "active" : ""}`}
-                  style={{ padding: "5px 10px", flex: "none" }}
+                  className={`altar-chip-btn ${config.fn_lock ? "on" : ""}`}
                   title="Toggle Fn-Lock (F1–F10 media & ASUS shortcuts)"
                   onClick={() => void handleToggleFnLock()}
                 >
-                  Fn-Lock: {config.fn_lock ? "On" : "Off"}
+                  <i /> Fn-Lock: {config.fn_lock ? "On" : "Off"}
                 </button>
 
                 <button
                   type="button"
-                  className={`dock-btn ${config.hud.enabled ? "active" : ""}`}
-                  style={{ padding: "5px 10px", flex: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
+                  className={`altar-chip-btn ${config.hud.enabled ? "on" : ""}`}
                   title="Toggle Floating Game FPS HUD Overlay"
                   onClick={() => void handleToggleHud()}
                 >
                   <Layers size={11} />
-                  FPS HUD: {!config.hud.enabled ? "Off" : config.hud.game_only ? "Armed" : "On"}
+                  HUD: {!config.hud.enabled ? "Off" : config.hud.game_only ? "Armed" : "On"}
                 </button>
 
                 {caps.supports_visual && (
                   <button
                     type="button"
-                    className="dock-btn"
+                    className="altar-chip-btn"
                     disabled={visualBusy}
-                    style={{ padding: "5px 10px", flex: "none" }}
                     title="Click to cycle ASUS GameVisual colour preset"
                     onClick={() => void handleCycleVisual()}
                   >
-                    Visual: {config.visual_mode.toUpperCase()}
+                    Visual: {config.visual_mode[0].toUpperCase() + config.visual_mode.slice(1)}
                   </button>
                 )}
 
                 <button
                   type="button"
-                  className={`dock-btn ${activeProfile.apply_custom_fans ? "active-2" : ""}`}
-                  style={{ padding: "5px 10px", flex: "none" }}
+                  className={`altar-chip-btn ${activeProfile.apply_custom_fans ? "on-2" : ""}`}
                   title="Click to toggle between Custom Fan Curves and BIOS Auto Fans"
                   onClick={() => void handleToggleCustomFans()}
                 >
-                  Fans: {activeProfile.apply_custom_fans ? "Custom" : "BIOS Auto"}
+                  <i /> Fans: {activeProfile.apply_custom_fans ? "Custom" : "Auto"}
                 </button>
 
                 <button
                   type="button"
-                  className="dock-btn"
-                  style={{ padding: "5px 10px", flex: "none" }}
+                  className="altar-chip-btn"
                   title="Open dedicated Games Auto-Boost Hub"
                   onClick={() => setPage("games")}
                 >
-                  <Gamepad2 size={11} style={{ verticalAlign: "middle", marginRight: 4 }} />
-                  Games ({config.automation.app_rules.length})
+                  <Gamepad2 size={11} /> Games ({config.automation.app_rules.length})
                 </button>
               </div>
               {homeActionMsg && (
@@ -2850,12 +2871,12 @@ export function App() {
 
               return (
               <div style={{ display: "grid", gap: 14 }}>
-                {/* HOME DASHBOARD LAYOUT SWITCHER (4 DISTINCT ARCHETYPES) */}
+                {/* HOME DASHBOARD LAYOUT SWITCHER (5 DISTINCT ARCHETYPES) */}
                 <div className="card">
                   <div className="card-title" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
                       <LayoutGrid size={15} style={{ color: "var(--accent)" }} />
-                      Home Dashboard Layout (4 Styles)
+                      Home Dashboard Layout (5 Styles)
                     </span>
                     <span style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 500 }}>
                       Works seamlessly with every built-in, custom &amp; random theme
@@ -2869,25 +2890,31 @@ export function App() {
                           id: "classic" as HomeLayout,
                           title: "Arcane Altar",
                           badge: "Classic",
-                          desc: "Dual CPU/GPU dials flanking the animated Code Mage centerpiece, horizontal dock & wide thermal wave.",
+                          desc: "Dual clickable CPU/GPU gauges flanking the centerpiece, 5 sculpted glass dock cards & luminous utility bar.",
                         },
                         {
                           id: "focus" as HomeLayout,
                           title: "G-Helper Focus",
                           badge: "Bento Studio",
-                          desc: "Asymmetric tactile Bento deck: tall spotlight monolith with micro-arcs & Control Center switches + sculpted mode cards, live GPU path & luminous sliders.",
+                          desc: "Asymmetric precision Bento deck: spotlight monolith, micro-arcs, 2×3 switches, live GPU path & RGB studio.",
                         },
                         {
                           id: "grimoire" as HomeLayout,
                           title: "Fantasy Grimoire",
                           badge: "Fantasy",
-                          desc: "Open 2-page RPG spellbook with filigree corners, crowned Mage sanctuary, RPG vitality/mana bars & seals.",
+                          desc: "Illuminated open 2-page royal tome with gilded spine seam, astrolabe halo, RPG vitality bars & inset chronicle.",
                         },
                         {
                           id: "cyber" as HomeLayout,
                           title: "Cyber Cockpit",
                           badge: "Futuristic",
-                          desc: "Chamfered aerospace HUD visor, holo-framed Mage, 4 digital telemetry cells & stacked 01–04 command rails.",
+                          desc: "Aerospace reticle HUD visor, holo-framed emblem, 4 digital telemetry cells, LED bus & 01–04 command rails.",
+                        },
+                        {
+                          id: "zen" as HomeLayout,
+                          title: "Zen Minimal",
+                          badge: "Minimal",
+                          desc: "Editorial atelier with giant hairline-separated numerals, unified 4-column command bar & whisper-quiet pills.",
                         },
                       ]
                     ).map((opt) => {
@@ -2897,9 +2924,11 @@ export function App() {
                           ? "grimoire"
                           : rawL === "cyber"
                             ? "cyber"
-                            : rawL === "classic"
-                              ? "classic"
-                              : "focus";
+                            : rawL === "zen"
+                              ? "zen"
+                              : rawL === "focus"
+                                ? "focus"
+                                : "classic";
                       const active = currentNormalized === opt.id;
                       return (
                         <button
@@ -2911,20 +2940,21 @@ export function App() {
                           <div className="layout-wireframe">
                             {opt.id === "classic" && (
                               <svg viewBox="0 0 180 64" width="100%" height="100%" aria-hidden="true">
-                                <circle cx="34" cy="20" r="11" fill="none" stroke="var(--accent)" strokeWidth="2" opacity="0.85" />
-                                <circle cx="90" cy="20" r="13" fill="var(--accent)" fillOpacity="0.22" stroke="var(--accent)" strokeWidth="1.6" />
-                                <circle cx="146" cy="20" r="11" fill="none" stroke="var(--accent-2)" strokeWidth="2" opacity="0.85" />
-                                <rect x="6" y="38" width="31" height="10" rx="3" fill="var(--border-strong)" opacity="0.55" />
-                                <rect x="40" y="38" width="31" height="10" rx="3" fill="var(--border-strong)" opacity="0.55" />
-                                <rect x="74" y="38" width="31" height="10" rx="3" fill="var(--border-strong)" opacity="0.55" />
-                                <rect x="108" y="38" width="31" height="10" rx="3" fill="var(--border-strong)" opacity="0.55" />
-                                <rect x="142" y="38" width="32" height="10" rx="3" fill="var(--border-strong)" opacity="0.55" />
-                                <rect x="6" y="51" width="168" height="9" rx="3" fill="var(--accent)" fillOpacity="0.24" />
+                                <circle cx="34" cy="19" r="11" fill="none" stroke="var(--accent)" strokeWidth="2" opacity="0.85" />
+                                <circle cx="90" cy="19" r="13" fill="var(--accent)" fillOpacity="0.22" stroke="var(--accent)" strokeWidth="1.6" />
+                                <circle cx="146" cy="19" r="11" fill="none" stroke="var(--accent-2)" strokeWidth="2" opacity="0.85" />
+                                <line x1="47" y1="19" x2="75" y2="19" stroke="var(--accent)" strokeWidth="1.2" opacity="0.55" />
+                                <line x1="105" y1="19" x2="133" y2="19" stroke="var(--accent-2)" strokeWidth="1.2" opacity="0.55" />
+                                <rect x="6" y="37" width="31" height="11" rx="3" fill="var(--border-strong)" opacity="0.55" />
+                                <rect x="40" y="37" width="31" height="11" rx="3" fill="var(--accent-2)" opacity="0.35" />
+                                <rect x="74" y="37" width="31" height="11" rx="3" fill="var(--border-strong)" opacity="0.55" />
+                                <rect x="108" y="37" width="31" height="11" rx="3" fill="var(--border-strong)" opacity="0.55" />
+                                <rect x="142" y="37" width="32" height="11" rx="3" fill="var(--border-strong)" opacity="0.55" />
+                                <rect x="6" y="51" width="168" height="8" rx="4" fill="var(--accent)" fillOpacity="0.24" />
                               </svg>
                             )}
                             {opt.id === "focus" && (
                               <svg viewBox="0 0 180 64" width="100%" height="100%" aria-hidden="true">
-                                {/* Left Tall Monolith */}
                                 <rect x="6" y="4" width="54" height="56" rx="6" fill="var(--accent)" fillOpacity="0.14" stroke="var(--accent)" strokeWidth="1.2" />
                                 <circle cx="33" cy="18" r="9" fill="var(--accent)" fillOpacity="0.32" stroke="var(--accent)" strokeWidth="1.2" />
                                 <circle cx="21" cy="35" r="5" fill="none" stroke="var(--accent)" strokeWidth="1.4" />
@@ -2932,7 +2962,6 @@ export function App() {
                                 <rect x="12" y="44" width="12" height="11" rx="2.5" fill="var(--accent)" fillOpacity="0.45" />
                                 <rect x="27" y="44" width="12" height="11" rx="2.5" fill="var(--border-strong)" opacity="0.5" />
                                 <rect x="42" y="44" width="12" height="11" rx="2.5" fill="var(--accent-2)" fillOpacity="0.4" />
-                                {/* Right Sculpted Bento Command Studio */}
                                 <rect x="65" y="4" width="34" height="17" rx="4" fill="var(--border-strong)" opacity="0.5" />
                                 <rect x="102" y="4" width="34" height="17" rx="4" fill="var(--accent)" fillOpacity="0.34" stroke="var(--accent)" strokeWidth="1" />
                                 <rect x="139" y="4" width="35" height="17" rx="4" fill="var(--border-strong)" opacity="0.5" />
@@ -2944,34 +2973,62 @@ export function App() {
                             )}
                             {opt.id === "grimoire" && (
                               <svg viewBox="0 0 180 64" width="100%" height="100%" aria-hidden="true">
-                                <rect x="6" y="4" width="66" height="56" rx="6" fill="var(--accent)" fillOpacity="0.14" stroke="var(--accent)" strokeWidth="1.2" />
-                                <circle cx="39" cy="20" r="10" fill="none" stroke="var(--accent)" strokeWidth="1.4" strokeDasharray="3 2" />
-                                <circle cx="39" cy="20" r="6" fill="var(--accent-2)" fillOpacity="0.45" />
-                                <rect x="14" y="35" width="50" height="4" rx="2" fill="var(--accent)" opacity="0.7" />
-                                <rect x="14" y="42" width="42" height="4" rx="2" fill="var(--accent-2)" opacity="0.6" />
-                                <rect x="14" y="49" width="46" height="4" rx="2" fill="var(--border-strong)" opacity="0.65" />
-                                <rect x="78" y="4" width="96" height="56" rx="6" fill="var(--border-strong)" fillOpacity="0.22" stroke="var(--border-strong)" strokeWidth="1" />
-                                <rect x="85" y="10" width="26" height="10" rx="3" fill="var(--accent)" fillOpacity="0.34" />
-                                <rect x="114" y="10" width="26" height="10" rx="3" fill="var(--border-strong)" opacity="0.55" />
-                                <rect x="143" y="10" width="25" height="10" rx="3" fill="var(--border-strong)" opacity="0.55" />
-                                <rect x="85" y="24" width="83" height="12" rx="3" fill="var(--border-strong)" opacity="0.45" />
-                                <rect x="85" y="40" width="83" height="15" rx="3" fill="var(--accent-2)" fillOpacity="0.24" />
+                                <rect x="6" y="4" width="76" height="56" rx="5" fill="var(--accent)" fillOpacity="0.14" stroke="var(--accent)" strokeWidth="1.2" />
+                                <line x1="86" y1="6" x2="86" y2="58" stroke="var(--accent)" strokeWidth="1.4" strokeDasharray="3 2" opacity="0.8" />
+                                <circle cx="44" cy="19" r="10" fill="none" stroke="var(--accent)" strokeWidth="1.3" strokeDasharray="3 2" />
+                                <circle cx="44" cy="19" r="6" fill="var(--accent-2)" fillOpacity="0.45" />
+                                <rect x="14" y="34" width="60" height="4" rx="2" fill="var(--accent)" opacity="0.7" />
+                                <rect x="14" y="41" width="50" height="4" rx="2" fill="var(--accent-2)" opacity="0.6" />
+                                <rect x="14" y="48" width="54" height="4" rx="2" fill="var(--border-strong)" opacity="0.65" />
+                                <rect x="90" y="4" width="84" height="56" rx="5" fill="var(--border-strong)" fillOpacity="0.22" stroke="var(--border-strong)" strokeWidth="1" />
+                                <rect x="96" y="10" width="22" height="10" rx="3" fill="var(--accent)" fillOpacity="0.34" />
+                                <rect x="121" y="10" width="22" height="10" rx="3" fill="var(--border-strong)" opacity="0.55" />
+                                <rect x="146" y="10" width="22" height="10" rx="3" fill="var(--border-strong)" opacity="0.55" />
+                                <rect x="96" y="24" width="72" height="12" rx="3" fill="var(--border-strong)" opacity="0.45" />
+                                <rect x="96" y="40" width="72" height="15" rx="3" fill="var(--accent-2)" fillOpacity="0.24" />
                               </svg>
                             )}
                             {opt.id === "cyber" && (
                               <svg viewBox="0 0 180 64" width="100%" height="100%" aria-hidden="true">
-                                <polygon points="6,8 12,4 174,4 174,17 168,21 6,21" fill="var(--accent)" fillOpacity="0.16" stroke="var(--accent)" strokeWidth="1.1" />
-                                <rect x="12" y="8" width="10" height="9" fill="var(--accent-2)" fillOpacity="0.5" />
+                                <rect x="6" y="4" width="168" height="17" rx="2" fill="var(--accent)" fillOpacity="0.14" stroke="var(--accent)" strokeWidth="1.1" />
+                                <rect x="12" y="8" width="10" height="9" fill="var(--accent-2)" fillOpacity="0.55" />
                                 <rect x="74" y="7" width="22" height="11" fill="var(--border-strong)" opacity="0.65" />
                                 <rect x="99" y="7" width="22" height="11" fill="var(--accent-2)" opacity="0.45" />
                                 <rect x="124" y="7" width="22" height="11" fill="var(--border-strong)" opacity="0.65" />
                                 <rect x="149" y="7" width="21" height="11" fill="var(--border-strong)" opacity="0.65" />
-                                <polygon points="6,25 94,25 94,55 88,60 6,60" fill="var(--accent-2)" fillOpacity="0.16" stroke="var(--border-strong)" strokeWidth="1" />
+                                <rect x="6" y="25" width="88" height="35" rx="2" fill="var(--accent-2)" fillOpacity="0.14" stroke="var(--border-strong)" strokeWidth="1" />
                                 <polyline points="12,46 30,42 46,48 64,34 86,38" fill="none" stroke="var(--accent)" strokeWidth="1.8" />
-                                <rect x="99" y="25" width="75" height="8" fill="var(--accent)" fillOpacity="0.34" />
-                                <rect x="99" y="35" width="75" height="7" fill="var(--border-strong)" opacity="0.55" />
-                                <rect x="99" y="44" width="75" height="7" fill="var(--border-strong)" opacity="0.5" />
-                                <rect x="99" y="53" width="75" height="7" fill="var(--border-strong)" opacity="0.45" />
+                                <rect x="99" y="25" width="75" height="7" fill="var(--accent)" fillOpacity="0.38" />
+                                <rect x="99" y="34" width="75" height="7" fill="var(--border-strong)" opacity="0.55" />
+                                <rect x="99" y="43" width="75" height="7" fill="var(--border-strong)" opacity="0.5" />
+                                <rect x="99" y="52" width="75" height="8" fill="var(--accent-2)" opacity="0.32" />
+                              </svg>
+                            )}
+                            {opt.id === "zen" && (
+                              <svg viewBox="0 0 180 64" width="100%" height="100%" aria-hidden="true">
+                                {/* Editorial Hero Banner */}
+                                <rect x="6" y="4" width="168" height="22" rx="6" fill="var(--accent)" fillOpacity="0.1" stroke="var(--border-strong)" strokeWidth="0.9" />
+                                <circle cx="19" cy="15" r="7" fill="var(--accent)" fillOpacity="0.34" />
+                                <rect x="30" y="11" width="32" height="4" rx="2" fill="var(--text-primary)" opacity="0.7" />
+                                <rect x="30" y="17" width="22" height="2.5" rx="1.2" fill="var(--text-muted)" opacity="0.5" />
+                                <line x1="86" y1="8" x2="86" y2="22" stroke="var(--border-strong)" strokeWidth="0.8" opacity="0.5" />
+                                <rect x="91" y="10" width="16" height="9" rx="2" fill="var(--accent)" opacity="0.5" />
+                                <line x1="112" y1="8" x2="112" y2="22" stroke="var(--border-strong)" strokeWidth="0.8" opacity="0.5" />
+                                <rect x="117" y="10" width="16" height="9" rx="2" fill="var(--accent-2)" opacity="0.45" />
+                                <line x1="138" y1="8" x2="138" y2="22" stroke="var(--border-strong)" strokeWidth="0.8" opacity="0.5" />
+                                <rect x="143" y="10" width="24" height="9" rx="2" fill="var(--border-strong)" opacity="0.55" />
+                                {/* Unified 4-Col Hairline Command Bar */}
+                                <rect x="6" y="30" width="168" height="17" rx="5" fill="var(--border-strong)" fillOpacity="0.22" stroke="var(--border-subtle)" strokeWidth="0.9" />
+                                <line x1="48" y1="33" x2="48" y2="44" stroke="var(--border-strong)" strokeWidth="0.8" opacity="0.55" />
+                                <line x1="90" y1="33" x2="90" y2="44" stroke="var(--border-strong)" strokeWidth="0.8" opacity="0.55" />
+                                <line x1="132" y1="33" x2="132" y2="44" stroke="var(--border-strong)" strokeWidth="0.8" opacity="0.55" />
+                                <rect x="11" y="35" width="32" height="7" rx="3" fill="var(--accent)" fillOpacity="0.4" />
+                                <rect x="53" y="35" width="32" height="7" rx="3" fill="var(--accent-2)" fillOpacity="0.32" />
+                                <rect x="95" y="35" width="32" height="7" rx="3" fill="var(--border-strong)" opacity="0.48" />
+                                <rect x="137" y="35" width="32" height="7" rx="3" fill="var(--border-strong)" opacity="0.48" />
+                                {/* Minimal Thermal Horizon */}
+                                <rect x="6" y="51" width="168" height="9" rx="4" fill="var(--accent)" fillOpacity="0.16" />
+                                <polyline points="12,57 44,54 88,56 126,53 168,55" fill="none" stroke="var(--accent)" strokeWidth="1.4" opacity="0.8" />
                               </svg>
                             )}
                           </div>
@@ -4406,7 +4463,7 @@ export function App() {
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <span className="status-pill">
-                          Spellbook v{appUpdate?.current_version ?? "1.6.0"}
+                          Spellbook v{appUpdate?.current_version ?? "1.7.0"}
                         </span>
                         <button
                           type="button"

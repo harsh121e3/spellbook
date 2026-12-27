@@ -662,7 +662,7 @@ impl Default for AutomationConfig {
 #[serde(default)]
 pub struct SpellbookConfig {
     pub theme: ThemeId,
-    /// Home dashboard layout: `"classic"` | `"bento"` | `"zen"`
+    /// Home dashboard layout: `"classic"` | `"focus"` | `"grimoire"` | `"cyber"` | `"zen"`
     pub home_layout: String,
     pub custom_accent_hex: String,
     pub custom_themes: Vec<CustomTheme>,

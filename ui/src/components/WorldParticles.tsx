@@ -71,11 +71,13 @@ export function WorldParticles({
     let width = window.innerWidth;
     let height = window.innerHeight;
 
+    const SCALE = 0.5; // 50% backing resolution cuts canvas GPU/RAM by 75% with identical soft glow
     const resize = () => {
       width = Math.max(320, window.innerWidth);
       height = Math.max(240, window.innerHeight);
-      canvas.width = width;
-      canvas.height = height;
+      canvas.width = Math.max(160, Math.round(width * SCALE));
+      canvas.height = Math.max(120, Math.round(height * SCALE));
+      ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
     };
     resize();
     window.addEventListener("resize", resize);

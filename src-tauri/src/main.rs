@@ -60,13 +60,14 @@ fn main() {
             std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &wv2_dir);
         }
     }
-    // Keep WebView2 ultra-lightweight (cap V8 heap, disable unneeded Chromium background services
-    // & GPU shader disk cache) while still allowing theme startup animations to play audio cleanly.
+    // Aggressively cap WebView2 memory footprint (single renderer, 64 MB V8 heap cap, tiny GPU
+    // program/image caches, disable Edge SmartScreen/OOUI/Translate/Autofill/MediaRouter/BFCache)
+    // while preserving theme startup animation audio playback.
     if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
         unsafe {
             std::env::set_var(
                 "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-                "--autoplay-policy=no-user-gesture-required --disable-extensions --disable-background-networking --disable-default-apps --disable-sync --disable-component-update --disable-gpu-shader-disk-cache --js-flags=--max-old-space-size=128",
+                "--autoplay-policy=no-user-gesture-required --renderer-process-limit=1 --js-flags=--max-old-space-size=64 --gpu-program-cache-size-kb=1024 --max-decoded-image-size-mb=16 --disable-extensions --disable-background-networking --disable-default-apps --disable-sync --disable-component-update --disable-gpu-shader-disk-cache --disable-breakpad --disable-crash-reporter --no-pings --disable-domain-reliability --disable-speech-api --disable-print-preview --disable-client-side-phishing-detection --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter,PaintHolding,BackForwardCache,InterestFeedContentSuggestions,AutofillServerCommunication",
             );
         }
     }

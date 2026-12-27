@@ -710,15 +710,15 @@ export const api = {
   async checkAppUpdate(): Promise<AppUpdateInfo> {
     if (!isTauri()) {
       return {
-        current_version: "1.6.0",
-        latest_version: "1.6.0",
+        current_version: "1.7.0",
+        latest_version: "1.7.0",
         update_available: false,
-        release_name: "Spellbook v1.6.0",
-        release_notes: "## Spellbook v1.6.0 — ~20 MB Tray RAM Hibernation, Battery-Safe Autostart Fix, Multi-Level Lively Wallpaper GPU Fix, Alt-Tab Automation Fix & G-Helper Hardware Extras",
-        release_url: "https://github.com/harsh121e3/spellbook/releases/tag/v1.6.0",
-        asset_name: "Spellbook-v1.6.0-win64.exe",
+        release_name: "Spellbook v1.7.0",
+        release_notes: "## Spellbook v1.7.0 — 5th Zen Minimal Dashboard, Refined Rework of All 4 Dashboards & Aggressive Open/Tray RAM Optimization",
+        release_url: "https://github.com/harsh121e3/spellbook/releases/tag/v1.7.0",
+        asset_name: "Spellbook-v1.7.0-win64.exe",
         download_url: null,
-        asset_size_bytes: 12_300_000,
+        asset_size_bytes: 12_350_000,
         published_at: "2026-12-27",
       };
     }

@@ -11,7 +11,7 @@ export type BuiltinThemeId =
   | "abyssal-deep"
   | "crimson-nocturne";
 
-export type HomeLayout = "classic" | "focus" | "grimoire" | "cyber";
+export type HomeLayout = "classic" | "focus" | "grimoire" | "cyber" | "zen";
 
 export type ThemeId = string;
 

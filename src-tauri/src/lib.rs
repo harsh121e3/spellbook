@@ -231,6 +231,16 @@ fn primary_scale_factor(app: &AppHandle) -> f64 {
         .unwrap_or(1.0)
 }
 
+fn schedule_post_open_memory_trim() {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        let _ = tauri::async_runtime::spawn_blocking(|| {
+            spellbook_core::system_info::trim_spellbook_process_tree_working_set();
+        })
+        .await;
+    });
+}
+
 /// MUST be called from a non-main thread (e.g. `async fn` command or `spawn_blocking`)
 /// so `WebviewWindowBuilder::build()` never deadlocks Windows WebView2 COM creation.
 fn show_or_recreate_main_window_off_thread(app: &AppHandle) {
@@ -239,6 +249,7 @@ fn show_or_recreate_main_window_off_thread(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         show_and_focus_window(&win);
         append_log("Restored and focused main window");
+        schedule_post_open_memory_trim();
         return;
     }
     if let Some(cfg) = app.config().app.windows.first() {
@@ -249,6 +260,7 @@ fn show_or_recreate_main_window_off_thread(app: &AppHandle) {
                 }
                 show_and_focus_window(&win);
                 append_log("Recreated and focused main window from tray hibernation");
+                schedule_post_open_memory_trim();
             }
         }
     }
@@ -264,7 +276,7 @@ fn toggle_main_window_off_thread(app: &AppHandle, replay_on_show: bool, allow_an
         let focused = win.is_focused().unwrap_or(false);
         if visible && !minimized && focused {
             hide_window_force(&win);
-            schedule_main_hibernation(app.clone(), 12);
+            schedule_main_hibernation(app.clone(), 5);
             return;
         }
     }
@@ -458,7 +470,7 @@ fn emit_toast(app: &AppHandle, cfg: &SpellbookConfig, is_fullscreen: bool, toast
 #[tauri::command]
 async fn hide_to_tray(window: WebviewWindow) {
     hide_window_force(&window);
-    schedule_main_hibernation(window.app_handle().clone(), 12);
+    schedule_main_hibernation(window.app_handle().clone(), 5);
 }
 
 #[tauri::command]
@@ -2464,7 +2476,7 @@ pub fn run(start_minimized: bool) {
                         api.prevent_close();
                         let _ = window.emit("stop-startup-animation", true);
                         let _ = window.hide();
-                        schedule_main_hibernation(window.app_handle().clone(), 12);
+                        schedule_main_hibernation(window.app_handle().clone(), 5);
                     } else {
                         QUITTING.store(true, Ordering::SeqCst);
                     }
@@ -2655,6 +2667,7 @@ pub fn run(start_minimized: bool) {
                 schedule_main_hibernation(app.handle().clone(), 2);
             } else if let Some(win) = app.get_webview_window("main") {
                 show_and_focus_window(&win);
+                schedule_post_open_memory_trim();
             }
 
             // Only initialize Floating HUD if the user actually has it enabled (never pre-warm
@@ -3353,15 +3366,21 @@ pub fn run(start_minimized: bool) {
             }
             let _tray = tray_builder.build(app)?;
 
-            // Live 1 Hz telemetry + automation + HUD visibility loop (all hardware sampling off main thread)
+            // Live 1 Hz telemetry + automation + HUD visibility + periodic working-set trim loop
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let mut interval = tokio::time::interval(Duration::from_secs(1));
+                let mut tick_count: u64 = 0;
                 loop {
                     interval.tick().await;
+                    tick_count = tick_count.wrapping_add(1);
+                    let do_mem_trim = tick_count % 20 == 0;
                     let b = bg_backend.clone();
                     let ah = app_handle.clone();
                     let _ = tauri::async_runtime::spawn_blocking(move || {
+                        if do_mem_trim {
+                            spellbook_core::system_info::trim_spellbook_process_tree_working_set();
+                        }
                         let snapshot = b.telemetry();
                         if let Some(accent_cfg) = b.sync_windows_accent_if_changed() {
                             let _ = ah.emit("config-changed", &accent_cfg);
