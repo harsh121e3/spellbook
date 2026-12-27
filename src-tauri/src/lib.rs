@@ -1,5 +1,6 @@
 mod hotkeys;
 
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -20,7 +21,7 @@ use spellbook_core::telemetry::TelemetrySnapshot;
 use spellbook_core::updates::AsusUpdatesReport;
 use spellbook_core::visual::{color_temp_label, VisualMode};
 use spellbook_core::{append_log, HardwareCapabilities, SpellbookBackend};
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewUrl, WebviewWindow,
@@ -54,9 +55,61 @@ struct AppState {
 
 static LAST_TRAY_LEFT_CLICK: OnceLock<Mutex<Instant>> = OnceLock::new();
 static WINDOW_BUILD_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static QUITTING: AtomicBool = AtomicBool::new(false);
+static MAIN_WIN_GEN: AtomicU64 = AtomicU64::new(0);
+static TOAST_WIN_GEN: AtomicU64 = AtomicU64::new(0);
 
 fn win_lock() -> &'static Mutex<()> {
     WINDOW_BUILD_LOCK.get_or_init(|| Mutex::new(()))
+}
+
+/// Schedules WebView2 hibernation for `"main"` after `delay_secs` hidden in the system tray.
+/// Destroying the hidden WebView releases Chromium's ~250 MB renderer + GPU processes completely,
+/// dropping idle Spellbook RAM to ~15–25 MB while keeping the Rust hardware daemon 100% active!
+fn schedule_main_hibernation(app: AppHandle, delay_secs: u64) {
+    let epoch = MAIN_WIN_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(delay_secs)).await;
+        if MAIN_WIN_GEN.load(Ordering::SeqCst) != epoch {
+            return;
+        }
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _guard = win_lock().lock();
+            if MAIN_WIN_GEN.load(Ordering::SeqCst) != epoch {
+                return;
+            }
+            if let Some(win) = app.get_webview_window("main") {
+                if !win.is_visible().unwrap_or(false) {
+                    let _ = win.destroy();
+                    spellbook_core::system_info::trim_process_working_set();
+                    append_log("Hibernated main WebView2 to system tray (low-RAM mode)");
+                }
+            }
+        })
+        .await;
+    });
+}
+
+fn schedule_toast_hibernation(app: AppHandle, epoch: u64) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        if TOAST_WIN_GEN.load(Ordering::SeqCst) != epoch {
+            return;
+        }
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _guard = win_lock().lock();
+            if TOAST_WIN_GEN.load(Ordering::SeqCst) != epoch {
+                return;
+            }
+            if let Some(win) = app.get_webview_window("toast") {
+                if !win.is_visible().unwrap_or(false) {
+                    let _ = win.destroy();
+                    spellbook_core::system_info::trim_process_working_set();
+                }
+            }
+        })
+        .await;
+    });
 }
 
 fn claim_tray_left_click() -> bool {
@@ -181,6 +234,7 @@ fn primary_scale_factor(app: &AppHandle) -> f64 {
 /// MUST be called from a non-main thread (e.g. `async fn` command or `spawn_blocking`)
 /// so `WebviewWindowBuilder::build()` never deadlocks Windows WebView2 COM creation.
 fn show_or_recreate_main_window_off_thread(app: &AppHandle) {
+    MAIN_WIN_GEN.fetch_add(1, Ordering::SeqCst);
     let _guard = win_lock().lock();
     if let Some(win) = app.get_webview_window("main") {
         show_and_focus_window(&win);
@@ -190,8 +244,11 @@ fn show_or_recreate_main_window_off_thread(app: &AppHandle) {
     if let Some(cfg) = app.config().app.windows.first() {
         if let Ok(builder) = WebviewWindowBuilder::from_config(app, cfg) {
             if let Ok(win) = builder.build() {
+                if let Ok(ico) = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png")) {
+                    let _ = win.set_icon(ico);
+                }
                 show_and_focus_window(&win);
-                append_log("Recreated and focused main window");
+                append_log("Recreated and focused main window from tray hibernation");
             }
         }
     }
@@ -200,17 +257,19 @@ fn show_or_recreate_main_window_off_thread(app: &AppHandle) {
 /// Toggles Spellbook main window; when summoned from tray/minimized/background (`replay_on_show`),
 /// emits `"replay-startup-animation"` so the theme's chibi mage portal plays cleanly.
 fn toggle_main_window_off_thread(app: &AppHandle, replay_on_show: bool, allow_anim: bool) {
+    let was_present = app.get_webview_window("main").is_some();
     if let Some(win) = app.get_webview_window("main") {
         let visible = win.is_visible().unwrap_or(false);
         let minimized = win.is_minimized().unwrap_or(false);
         let focused = win.is_focused().unwrap_or(false);
         if visible && !minimized && focused {
             hide_window_force(&win);
+            schedule_main_hibernation(app.clone(), 12);
             return;
         }
     }
     show_or_recreate_main_window_off_thread(app);
-    if replay_on_show && allow_anim {
+    if was_present && replay_on_show && allow_anim {
         std::thread::sleep(Duration::from_millis(60));
         let _ = app.emit("replay-startup-animation", true);
     }
@@ -239,6 +298,10 @@ fn sync_hud_window_off_thread(app: &AppHandle, backend: &SpellbookBackend) {
         if let Some(win) = app.get_webview_window("hud") {
             let _ = win.set_ignore_cursor_events(true);
             hide_window_force(&win);
+            if !cfg.hud.enabled {
+                let _ = win.destroy();
+                spellbook_core::system_info::trim_process_working_set();
+            }
         }
         return;
     }
@@ -385,6 +448,7 @@ fn emit_toast(app: &AppHandle, cfg: &SpellbookConfig, is_fullscreen: bool, toast
     let loc = n.location;
     let ah = app.clone();
     let payload = toast.clone();
+    TOAST_WIN_GEN.fetch_add(1, Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
         ensure_toast_window_off_thread(&ah, loc, true);
         let _ = ah.emit("toast-event", &payload);
@@ -393,8 +457,8 @@ fn emit_toast(app: &AppHandle, cfg: &SpellbookConfig, is_fullscreen: bool, toast
 
 #[tauri::command]
 async fn hide_to_tray(window: WebviewWindow) {
-    let _ = window.emit("stop-startup-animation", true);
-    let _ = window.hide();
+    hide_window_force(&window);
+    schedule_main_hibernation(window.app_handle().clone(), 12);
 }
 
 #[tauri::command]
@@ -416,6 +480,7 @@ async fn navigate_main_page(app: AppHandle, page: String) {
 
 #[tauri::command]
 async fn quit_app(app: AppHandle) {
+    QUITTING.store(true, Ordering::SeqCst);
     app.exit(0);
 }
 
@@ -432,6 +497,8 @@ async fn hide_toast_window(app: AppHandle, state: State<'_, AppState>) -> Result
     if let Some(win) = app.get_webview_window("toast") {
         let _ = win.hide();
     }
+    let epoch = TOAST_WIN_GEN.load(Ordering::SeqCst);
+    schedule_toast_hibernation(app, epoch);
     Ok(())
 }
 
@@ -1214,6 +1281,43 @@ async fn close_gpu_apps_and_eco(
         .map_err(|e| e.to_string())?;
     let _ = app.emit("config-changed", &res.config);
     Ok(res)
+}
+
+#[tauri::command]
+async fn recover_dgpu(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<spellbook_core::GpuSwitchResult, String> {
+    let b = state.backend.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || b.recover_dgpu())
+        .await
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit("config-changed", &res.config);
+    Ok(res)
+}
+
+#[tauri::command]
+async fn set_ghelper_extras(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    optimized_usbc: Option<bool>,
+    clamshell_mode: Option<bool>,
+    kb_timeout_battery_secs: Option<u16>,
+    kb_timeout_ac_secs: Option<u16>,
+) -> Result<SpellbookConfig, String> {
+    let b = state.backend.clone();
+    let cfg = tauri::async_runtime::spawn_blocking(move || {
+        b.set_ghelper_extras(
+            optimized_usbc,
+            clamshell_mode,
+            kb_timeout_battery_secs,
+            kb_timeout_ac_secs,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let _ = app.emit("config-changed", &cfg);
+    Ok(cfg)
 }
 
 #[tauri::command]
@@ -2360,6 +2464,9 @@ pub fn run(start_minimized: bool) {
                         api.prevent_close();
                         let _ = window.emit("stop-startup-animation", true);
                         let _ = window.hide();
+                        schedule_main_hibernation(window.app_handle().clone(), 12);
+                    } else {
+                        QUITTING.store(true, Ordering::SeqCst);
                     }
                 }
                 _ => {}
@@ -2544,20 +2651,22 @@ pub fn run(start_minimized: bool) {
                 if let Some(win) = app.get_webview_window("main") {
                     hide_window_force(&win);
                 }
+                // Immediately hibernate hidden main WebView2 so autostart runs at ~15-25 MB RAM!
+                schedule_main_hibernation(app.handle().clone(), 2);
             } else if let Some(win) = app.get_webview_window("main") {
                 show_and_focus_window(&win);
             }
 
-            // Spawn off-thread post-startup warm-up for secondary windows so `main` paints instantly
-            // without WebView2 contention or deadlocks.
+            // Only initialize Floating HUD if the user actually has it enabled (never pre-warm
+            // unused toast/hud WebView2 processes that would waste ~50+ MB of idle RAM!).
             let warm_app = app.handle().clone();
             let warm_backend = backend.clone();
             tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(700)).await;
+                tokio::time::sleep(Duration::from_millis(850)).await;
                 let _ = tauri::async_runtime::spawn_blocking(move || {
-                    let cfg = warm_backend.get_config();
-                    ensure_toast_window_off_thread(&warm_app, cfg.notifications.location, false);
-                    sync_hud_window_off_thread(&warm_app, &warm_backend);
+                    if warm_backend.get_config().hud.enabled {
+                        sync_hud_window_off_thread(&warm_app, &warm_backend);
+                    }
                 })
                 .await;
             });
@@ -3057,17 +3166,31 @@ pub fn run(start_minimized: bool) {
                 let _ = win.set_icon(ico);
             }
 
-            // System tray: left-click toggles the main Spellbook panel, right-click shows context menu
+            // System tray: left-click toggles main Spellbook panel; right-click offers G-Helper quick controls
             let show_i = MenuItem::with_id(app, "show", "Open Spellbook", true, None::<&str>)?;
-            let silent_i = MenuItem::with_id(app, "mode_silent", "Silent Mode", true, None::<&str>)?;
+            let sep1 = PredefinedMenuItem::separator(app)?;
+            let silent_i = MenuItem::with_id(app, "mode_silent", "Power: Silent", true, None::<&str>)?;
             let balanced_i =
-                MenuItem::with_id(app, "mode_balanced", "Balanced Mode", true, None::<&str>)?;
-            let turbo_i = MenuItem::with_id(app, "mode_turbo", "Turbo Mode", true, None::<&str>)?;
+                MenuItem::with_id(app, "mode_balanced", "Power: Balanced", true, None::<&str>)?;
+            let turbo_i = MenuItem::with_id(app, "mode_turbo", "Power: Turbo", true, None::<&str>)?;
+            let sep2 = PredefinedMenuItem::separator(app)?;
+            let gpu_eco_i = MenuItem::with_id(app, "gpu_eco", "GPU: Eco (iGPU Only)", true, None::<&str>)?;
+            let gpu_std_i = MenuItem::with_id(app, "gpu_standard", "GPU: Standard (Hybrid)", true, None::<&str>)?;
+            let gpu_opt_i = MenuItem::with_id(app, "gpu_optimized", "GPU: Optimized (Auto)", true, None::<&str>)?;
+            let sep3 = PredefinedMenuItem::separator(app)?;
+            let cap_60_i = MenuItem::with_id(app, "cap_60", "Battery Cap: 60%", true, None::<&str>)?;
+            let cap_80_i = MenuItem::with_id(app, "cap_80", "Battery Cap: 80%", true, None::<&str>)?;
+            let cap_100_i = MenuItem::with_id(app, "cap_100", "Battery Cap: 100%", true, None::<&str>)?;
+            let sep4 = PredefinedMenuItem::separator(app)?;
             let hud_i = MenuItem::with_id(app, "toggle_hud", "Toggle Floating HUD", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit Spellbook", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
-                &[&show_i, &silent_i, &balanced_i, &turbo_i, &hud_i, &quit_i],
+                &[
+                    &show_i, &sep1, &silent_i, &balanced_i, &turbo_i, &sep2, &gpu_eco_i,
+                    &gpu_std_i, &gpu_opt_i, &sep3, &cap_60_i, &cap_80_i, &cap_100_i, &sep4,
+                    &hud_i, &quit_i,
+                ],
             )?;
 
             let tray_backend = bg_backend.clone();
@@ -3096,6 +3219,7 @@ pub fn run(start_minimized: bool) {
                     let b = tray_backend.clone();
                     let id = event.id.as_ref().to_string();
                     if id == "quit" {
+                        QUITTING.store(true, Ordering::SeqCst);
                         app.exit(0);
                         return;
                     }
@@ -3149,6 +3273,50 @@ pub fn run(start_minimized: bool) {
                                     detail: "Maximum cooling & power limits".into(),
                                     progress_pct: Some(100),
                                     target_page: "performance".into(),
+                                },
+                            );
+                        }
+                        "gpu_eco" | "gpu_standard" | "gpu_optimized" => {
+                            let target = match id.as_str() {
+                                "gpu_eco" => GpuMode::Eco,
+                                "gpu_optimized" => GpuMode::Optimized,
+                                _ => GpuMode::Standard,
+                            };
+                            let (updated, detail) = b.set_gpu_mode(target);
+                            let _ = ah.emit("config-changed", &updated);
+                            emit_toast(
+                                &ah,
+                                &updated,
+                                false,
+                                CoalescedToast {
+                                    key: "gpu_mode".into(),
+                                    category: "display".into(),
+                                    title: format!("GPU Mode: {:?}", updated.gpu_mode),
+                                    detail,
+                                    progress_pct: None,
+                                    target_page: "display".into(),
+                                },
+                            );
+                        }
+                        "cap_60" | "cap_80" | "cap_100" => {
+                            let pct = match id.as_str() {
+                                "cap_60" => 60,
+                                "cap_100" => 100,
+                                _ => 80,
+                            };
+                            let updated = b.set_battery_limit(pct);
+                            let _ = ah.emit("config-changed", &updated);
+                            emit_toast(
+                                &ah,
+                                &updated,
+                                false,
+                                CoalescedToast {
+                                    key: "battery_cap".into(),
+                                    category: "devices".into(),
+                                    title: format!("Battery Cap: {pct}%"),
+                                    detail: format!("Stops charging at {pct}%"),
+                                    progress_pct: Some(pct),
+                                    target_page: "battery".into(),
                                 },
                             );
                         }
@@ -3253,7 +3421,13 @@ pub fn run(start_minimized: bool) {
                         if should_show != hud_visible {
                             sync_hud_window_off_thread(&ah, &b);
                         }
-                        let _ = ah.emit("telemetry-tick", &snapshot);
+                        let main_visible = ah
+                            .get_webview_window("main")
+                            .and_then(|w| w.is_visible().ok())
+                            .unwrap_or(false);
+                        if main_visible || should_show {
+                            let _ = ah.emit("telemetry-tick", &snapshot);
+                        }
                     })
                     .await;
                 }
@@ -3323,6 +3497,8 @@ pub fn run(start_minimized: bool) {
             get_gpu_locking_apps,
             close_gpu_locking_app,
             close_gpu_apps_and_eco,
+            recover_dgpu,
+            set_ghelper_extras,
             set_battery_limit,
             set_screen_brightness,
             set_aura,
@@ -3369,8 +3545,15 @@ pub fn run(start_minimized: bool) {
             install_app_update,
             open_release_page,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Spellbook");
+        .build(tauri::generate_context!())
+        .expect("error while building Spellbook")
+        .run(|_app, event| {
+            if let tauri::RunEvent::ExitRequested { api, .. } = event {
+                if !QUITTING.load(Ordering::SeqCst) {
+                    api.prevent_exit();
+                }
+            }
+        });
 }
 
 #[cfg(test)]

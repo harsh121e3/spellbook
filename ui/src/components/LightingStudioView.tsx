@@ -879,6 +879,47 @@ export function LightingStudioView({
                 ))}
               </div>
             </div>
+
+            {/* G-Helper style Keyboard Backlight Auto-Timeout on Idle */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingTop: 4, borderTop: "1px dashed var(--border-subtle)" }}>
+              {(
+                [
+                  { label: "Auto-Off Idle (Battery)", key: "kbTimeoutBatterySecs" as const, cur: config.kb_timeout_battery_secs ?? 0 },
+                  { label: "Auto-Off Idle (AC)", key: "kbTimeoutAcSecs" as const, cur: config.kb_timeout_ac_secs ?? 0 },
+                ] as const
+              ).map((row) => (
+                <div key={row.key} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--text-secondary)" }}>{row.label}</span>
+                  <div className="seg-group">
+                    {(
+                      [
+                        [0, "Off"],
+                        [30, "30s"],
+                        [60, "60s"],
+                        [120, "2m"],
+                        [300, "5m"],
+                      ] as const
+                    ).map(([secs, lbl]) => (
+                      <button
+                        key={secs}
+                        type="button"
+                        className={`seg-btn ${row.cur === secs ? "active" : ""}`}
+                        style={{ padding: "3px 8px", fontSize: 10.5 }}
+                        onClick={async () => {
+                          try {
+                            onSetConfig(await api.setGhelperExtras({ [row.key]: secs }));
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 

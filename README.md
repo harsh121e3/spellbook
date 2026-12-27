@@ -60,7 +60,7 @@ Spellbook separates everyday minimal themes from full dark-crafted flagship worl
 
 ## Feedback & Contributions
 
-Because Spellbook was **vibe-coded** and is actively evolving (`v1.5.0`), your feedback makes a huge difference!
+Because Spellbook was **vibe-coded** and is actively evolving (`v1.6.0`), your feedback makes a huge difference!
 - **Hit a bug or BIOS quirk on your TUF/ROG model?** Open an **[Issue](https://github.com/harsh121e3/spellbook/issues)** with your laptop model (e.g., `TUF F15 FX507`, `TUF A16 Advantage FA617`) and what happened.
 - **Have UI ideas, feature requests, or theme presets to show off?** Start a thread in **[Discussions](https://github.com/harsh121e3/spellbook/discussions)** or send a Pull Request!
 

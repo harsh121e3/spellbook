@@ -47,6 +47,7 @@ let mockConfig: SpellbookConfig = {
   custom_themes: [],
   performance_mode: "balanced",
   gpu_mode: "eco",
+  optimized_usbc: false,
   charge_limit_percent: 80,
   charge_once_to_100: false,
   screen_brightness: 75,
@@ -58,6 +59,9 @@ let mockConfig: SpellbookConfig = {
   touchpad_enabled: true,
   fn_lock: false,
   boot_sound: false,
+  clamshell_mode: false,
+  kb_timeout_battery_secs: 0,
+  kb_timeout_ac_secs: 0,
   start_with_windows: false,
   start_minimized: false,
   minimize_to_tray: true,
@@ -314,6 +318,41 @@ export const api = {
   },
   async restartWindows(): Promise<void> {
     if (isTauri()) await invoke("restart_windows");
+  },
+  async recoverDgpu(): Promise<GpuSwitchResult> {
+    if (!isTauri()) {
+      return {
+        config: structuredClone(mockConfig),
+        message: "Dedicated GPU recovered & verified online.",
+        requires_reboot: false,
+        confirmed_eco: false,
+        hw_mux_ultimate: false,
+      };
+    }
+    return invoke<GpuSwitchResult>("recover_dgpu");
+  },
+  async setGhelperExtras(opts: {
+    optimizedUsbc?: boolean;
+    clamshellMode?: boolean;
+    kbTimeoutBatterySecs?: number;
+    kbTimeoutAcSecs?: number;
+  }): Promise<SpellbookConfig> {
+    if (!isTauri()) {
+      mockConfig = {
+        ...mockConfig,
+        optimized_usbc: opts.optimizedUsbc ?? mockConfig.optimized_usbc,
+        clamshell_mode: opts.clamshellMode ?? mockConfig.clamshell_mode,
+        kb_timeout_battery_secs: opts.kbTimeoutBatterySecs ?? mockConfig.kb_timeout_battery_secs,
+        kb_timeout_ac_secs: opts.kbTimeoutAcSecs ?? mockConfig.kb_timeout_ac_secs,
+      };
+      return structuredClone(mockConfig);
+    }
+    return invoke<SpellbookConfig>("set_ghelper_extras", {
+      optimizedUsbc: opts.optimizedUsbc ?? null,
+      clamshellMode: opts.clamshellMode ?? null,
+      kbTimeoutBatterySecs: opts.kbTimeoutBatterySecs ?? null,
+      kbTimeoutAcSecs: opts.kbTimeoutAcSecs ?? null,
+    });
   },
   async setBatteryLimit(percent: number): Promise<SpellbookConfig> {
     if (!isTauri()) {
@@ -671,16 +710,16 @@ export const api = {
   async checkAppUpdate(): Promise<AppUpdateInfo> {
     if (!isTauri()) {
       return {
-        current_version: "1.5.0",
-        latest_version: "1.5.0",
+        current_version: "1.6.0",
+        latest_version: "1.6.0",
         update_available: false,
-        release_name: "Spellbook v1.5.0",
-        release_notes: "## Spellbook v1.5.0 — Ultra-Exclusive Signature Themes, Painterly Art, Blood Font, 5 Custom Intros & Soundscapes, Theme Lighting Sync & Lively Wallpaper Eco→dGPU Fix",
-        release_url: "https://github.com/harsh121e3/spellbook/releases/tag/v1.5.0",
-        asset_name: "Spellbook-v1.5.0-win64.exe",
+        release_name: "Spellbook v1.6.0",
+        release_notes: "## Spellbook v1.6.0 — ~20 MB Tray RAM Hibernation, Battery-Safe Autostart Fix, Multi-Level Lively Wallpaper GPU Fix, Alt-Tab Automation Fix & G-Helper Hardware Extras",
+        release_url: "https://github.com/harsh121e3/spellbook/releases/tag/v1.6.0",
+        asset_name: "Spellbook-v1.6.0-win64.exe",
         download_url: null,
-        asset_size_bytes: 12_250_000,
-        published_at: "2026-12-25",
+        asset_size_bytes: 12_300_000,
+        published_at: "2026-12-27",
       };
     }
     return invoke<AppUpdateInfo>("check_app_update");

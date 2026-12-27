@@ -283,6 +283,7 @@ export interface SpellbookConfig {
   custom_themes: CustomTheme[];
   performance_mode: PerformanceMode;
   gpu_mode: GpuMode;
+  optimized_usbc?: boolean;
   charge_limit_percent: number;
   charge_once_to_100: boolean;
   screen_brightness: number;
@@ -294,6 +295,9 @@ export interface SpellbookConfig {
   touchpad_enabled: boolean;
   fn_lock: boolean;
   boot_sound: boolean;
+  clamshell_mode?: boolean;
+  kb_timeout_battery_secs?: number;
+  kb_timeout_ac_secs?: number;
   start_with_windows: boolean;
   start_minimized: boolean;
   minimize_to_tray: boolean;

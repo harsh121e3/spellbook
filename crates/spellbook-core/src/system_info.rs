@@ -30,6 +30,7 @@ use windows::Win32::System::Registry::{
     RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE,
     KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
 };
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW, TerminateProcess,
     PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
@@ -42,8 +43,8 @@ use windows::Win32::System::Wmi::{
     WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_GENERIC_FLAG_TYPE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_F24,
-    VK_LCONTROL, VK_LWIN,
+    GetLastInputInfo, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+    LASTINPUTINFO, VIRTUAL_KEY, VK_F24, VK_LCONTROL, VK_LWIN,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextLengthW,
@@ -1343,43 +1344,166 @@ pub fn suspend_lively_for_gpu_switch() -> Option<String> {
         return None;
     }
 
-    // Also locate WebView2 GPU renderer subprocesses spawned directly by Lively.Player.WebView2.exe
-    let lively_parent_set: BTreeSet<u32> = lively_core_pids
+    // Recursively collect ALL multi-level descendant subprocesses (children, grandchildren,
+    // great-grandchildren — e.g. Lively.exe -> Lively.Player.WebView2.exe -> msedgewebview2.exe
+    // -> msedgewebview2.exe --type=gpu-process) so no hidden GPU child survives to block Eco!
+    let self_pid = std::process::id();
+    let mut lively_tree: BTreeSet<u32> = lively_core_pids
         .iter()
         .chain(lively_child_pids.iter())
         .copied()
         .collect();
-    let mut webview_child_pids: Vec<u32> = Vec::new();
-    for (pid, proc_info) in sys.processes() {
-        if let Some(parent) = proc_info.parent() {
-            if lively_parent_set.contains(&parent.as_u32()) {
-                let n = proc_info.name().to_string_lossy().to_ascii_lowercase();
-                if n.contains("webview2") || n.contains("mpv") || n.contains("cefsharp") {
-                    webview_child_pids.push(pid.as_u32());
+    let mut descendant_pids: Vec<u32> = Vec::new();
+    for _depth in 0..6 {
+        let mut added_any = false;
+        for (pid, proc_info) in sys.processes() {
+            let pid_u32 = pid.as_u32();
+            if pid_u32 == self_pid || lively_tree.contains(&pid_u32) {
+                continue;
+            }
+            if let Some(parent) = proc_info.parent() {
+                if lively_tree.contains(&parent.as_u32()) {
+                    let n = proc_info.name().to_string_lossy();
+                    if !is_protected_system_process(&n) {
+                        lively_tree.insert(pid_u32);
+                        descendant_pids.push(pid_u32);
+                        added_any = true;
+                    }
                 }
             }
+        }
+        if !added_any {
+            break;
         }
     }
 
     // Pin Lively executables to Power Saving (iGPU) before restarting it
     let _ = pin_lively_wallpaper_to_igpu(lively_dir.as_deref());
 
-    // Stop Watchdog first so it doesn't interfere, then Lively core & players/renderers
-    for pid in watchdog_pids
+    // Stop Watchdog first so it doesn't interfere, then Lively core, players, and all descendants
+    let all_targets: Vec<u32> = watchdog_pids
         .into_iter()
         .chain(lively_core_pids)
         .chain(lively_child_pids)
-        .chain(webview_child_pids)
-    {
+        .chain(descendant_pids)
+        .collect();
+    for &pid in &all_targets {
         let _ = terminate_user_process(pid);
     }
 
-    // Give DWM/DXGI a moment to release all desktop WorkerW GPU swapchains
-    std::thread::sleep(Duration::from_millis(450));
+    // Actively wait (up to 2.0s) until every terminated Lively / WebView2 GPU process actually exits
+    let target_set: BTreeSet<u32> = all_targets.into_iter().collect();
+    let deadline = Instant::now() + Duration::from_millis(2000);
+    while Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(150));
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            sysinfo::ProcessRefreshKind::nothing(),
+        );
+        let any_alive = sys
+            .processes()
+            .keys()
+            .any(|p| target_set.contains(&p.as_u32()));
+        if !any_alive {
+            break;
+        }
+    }
+    // Brief DWM/DXGI settle after all WorkerW GPU swapchains close
+    std::thread::sleep(Duration::from_millis(220));
 
     lively_exe_path.or_else(|| {
         let fallback = Path::new(r"C:\Program Files\Lively Wallpaper\Lively.exe");
         fallback.is_file().then(|| fallback.to_string_lossy().to_string())
+    })
+}
+
+/// Pins Spellbook's own executable to Power Saving (iGPU, `GpuPreference=1;`) so its WebView2 UI
+/// never wakes or locks the discrete RTX/Radeon GPU.
+pub fn pin_self_to_igpu() -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    exe.to_str()
+        .map(|s| set_app_gpu_preference(s, 1))
+        .unwrap_or(false)
+}
+
+/// Returns seconds since the last keyboard or mouse input using Win32 `GetLastInputInfo` (zero CPU).
+pub fn get_user_idle_secs() -> u32 {
+    unsafe {
+        let mut lii = LASTINPUTINFO {
+            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
+        if GetLastInputInfo(&mut lii).as_bool() {
+            let now = GetTickCount();
+            return now.wrapping_sub(lii.dwTime) / 1000;
+        }
+    }
+    0
+}
+
+/// Toggles Clamshell Mode on AC power: when enabled, closing the laptop lid on AC keeps the system
+/// awake (`LIDACTION = 0`) so external monitors stay active; when disabled, restores Sleep (`1`).
+pub fn set_clamshell_mode(enabled: bool) -> Result<(), String> {
+    let val = if enabled { "0" } else { "1" };
+    let out = Command::new("powercfg.exe")
+        .args([
+            "/SETACVALUEINDEX",
+            "SCHEME_CURRENT",
+            "SUB_BUTTONS",
+            "LIDACTION",
+            val,
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("powercfg.exe failed: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("powercfg LIDACTION failed: {}", err.trim()));
+    }
+    let _ = Command::new("powercfg.exe")
+        .args(["/SETACTIVE", "SCHEME_CURRENT"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    Ok(())
+}
+
+/// Hints Windows to trim idle pages from Spellbook's working set (e.g. when hibernating to tray).
+pub fn trim_process_working_set() {
+    type FnSetProcessWorkingSetSize = unsafe extern "system" fn(HANDLE, usize, usize) -> i32;
+    unsafe {
+        if let Ok(hmod) = LoadLibraryW(w!("kernel32.dll")) {
+            if let Some(p) = GetProcAddress(hmod, s!("SetProcessWorkingSetSize")) {
+                let func: FnSetProcessWorkingSetSize = std::mem::transmute(p);
+                let _ = func(GetCurrentProcess(), usize::MAX, usize::MAX);
+            }
+        }
+    }
+}
+
+/// Lightweight check for whether an executable (e.g. `nightreign.exe`) is currently running in Windows.
+pub fn is_process_running_by_name(target_exe: &str) -> bool {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    let norm = target_exe.trim().to_ascii_lowercase();
+    if norm.is_empty() {
+        return false;
+    }
+    let with_exe = if norm.ends_with(".exe") {
+        norm.clone()
+    } else {
+        format!("{norm}.exe")
+    };
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    sys.processes().values().any(|p| {
+        let n = p.name().to_string_lossy().to_ascii_lowercase();
+        n == norm || n == with_exe
     })
 }
 
@@ -1608,9 +1732,111 @@ fn set_hkcu_run_entry(cmd: &str) -> Result<(), String> {
     }
 }
 
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+fn current_windows_principal() -> String {
+    if let Ok(out) = Command::new("whoami.exe")
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    {
+        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !s.is_empty() && s.contains('\\') {
+            return s;
+        }
+    }
+    let domain = std::env::var("USERDOMAIN").unwrap_or_default();
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    if !domain.is_empty() && !user.is_empty() {
+        format!("{domain}\\{user}")
+    } else {
+        user
+    }
+}
+
+/// Builds a laptop-safe Windows Task Scheduler v1.2 XML definition for `\SpellbookAutostart`:
+/// - `DisallowStartIfOnBatteries = false` (starts reliably when booting unplugged!)
+/// - `StopIfGoingOnBatteries = false` (never killed when unplugging AC!)
+/// - `ExecutionTimeLimit = PT0S` (never killed after 72 hours!)
+/// - `StartWhenAvailable = true`, `Delay = PT2S` (waits 2s for Explorer tray), `HighestAvailable`.
+pub fn build_autostart_task_xml(
+    exe_path: &str,
+    start_minimized: bool,
+    principal_user: &str,
+) -> String {
+    let exe_esc = xml_escape(exe_path);
+    let work_dir = Path::new(exe_path)
+        .parent()
+        .and_then(|p| p.to_str())
+        .map(xml_escape)
+        .unwrap_or_default();
+    let args_tag = if start_minimized {
+        "\r\n      <Arguments>--minimized</Arguments>"
+    } else {
+        ""
+    };
+    let workdir_tag = if work_dir.is_empty() {
+        String::new()
+    } else {
+        format!("\r\n      <WorkingDirectory>{work_dir}</WorkingDirectory>")
+    };
+    let user_tag = if principal_user.trim().is_empty() {
+        String::new()
+    } else {
+        format!("\r\n      <UserId>{}</UserId>", xml_escape(principal_user.trim()))
+    };
+
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n\
+<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n\
+  <RegistrationInfo>\r\n\
+    <Description>Spellbook ASUS Hardware Control Autostart</Description>\r\n\
+    <URI>\\{AUTOSTART_TASK_NAME}</URI>\r\n\
+  </RegistrationInfo>\r\n\
+  <Triggers>\r\n\
+    <LogonTrigger>\r\n\
+      <Enabled>true</Enabled>\r\n\
+      <Delay>PT2S</Delay>\r\n\
+    </LogonTrigger>\r\n\
+  </Triggers>\r\n\
+  <Principals>\r\n\
+    <Principal id=\"Author\">{user_tag}\r\n\
+      <LogonType>InteractiveToken</LogonType>\r\n\
+      <RunLevel>HighestAvailable</RunLevel>\r\n\
+    </Principal>\r\n\
+  </Principals>\r\n\
+  <Settings>\r\n\
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n\
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n\
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n\
+    <AllowHardTerminate>false</AllowHardTerminate>\r\n\
+    <StartWhenAvailable>true</StartWhenAvailable>\r\n\
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>\r\n\
+    <AllowStartOnDemand>true</AllowStartOnDemand>\r\n\
+    <Enabled>true</Enabled>\r\n\
+    <Hidden>false</Hidden>\r\n\
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>\r\n\
+    <WakeToRun>false</WakeToRun>\r\n\
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n\
+    <Priority>7</Priority>\r\n\
+  </Settings>\r\n\
+  <Actions Context=\"Author\">\r\n\
+    <Exec>\r\n\
+      <Command>{exe_esc}</Command>{args_tag}{workdir_tag}\r\n\
+    </Exec>\r\n\
+  </Actions>\r\n\
+</Task>\r\n"
+    )
+}
+
 /// Enables or disables Run-on-Windows-Startup.
-/// When running elevated, creates a no-UAC `HIGHEST` Task Scheduler logon entry so Admin features
-/// (ETW FPS, ACPI, Services) work silently after reboot; otherwise uses per-user `HKCU\Run`.
+/// When running elevated, creates a laptop-safe, battery-enabled, infinite-runtime no-UAC `HIGHEST`
+/// Task Scheduler logon entry via XML; otherwise uses per-user `HKCU\Run`.
 pub fn set_start_with_windows(enabled: bool, start_minimized: bool) -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| format!("Cannot resolve executable path: {e}"))?;
     let exe_str = exe.to_string_lossy().to_string();
@@ -1628,29 +1854,31 @@ pub fn set_start_with_windows(enabled: bool, start_minimized: bool) -> Result<St
     }
 
     if is_process_elevated() {
-        let tr = if args.is_empty() {
-            format!("\"{exe_str}\"")
-        } else {
-            format!("\"{exe_str}\" {args}")
-        };
-        let out = Command::new("schtasks.exe")
-            .args([
-                "/Create",
-                "/TN",
-                AUTOSTART_TASK_NAME,
-                "/SC",
-                "ONLOGON",
-                "/RL",
-                "HIGHEST",
-                "/TR",
-                &tr,
-                "/F",
-            ])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map_err(|e| format!("schtasks.exe failed: {e}"))?;
-        if out.status.success() {
-            return Ok("Enabled elevated auto-startup (Task Scheduler, no UAC prompt).".to_string());
+        let principal = current_windows_principal();
+        let xml = build_autostart_task_xml(&exe_str, start_minimized, &principal);
+        let tmp_xml = std::env::temp_dir().join("spellbook_autostart.xml");
+
+        // Write UTF-16LE with BOM so schtasks.exe parses encoding="UTF-16" reliably
+        let mut utf16_bytes = Vec::with_capacity(2 + xml.len() * 2);
+        utf16_bytes.extend_from_slice(&[0xFF, 0xFE]);
+        for unit in xml.encode_utf16() {
+            utf16_bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+
+        if std::fs::write(&tmp_xml, &utf16_bytes).is_ok() {
+            let tmp_str = tmp_xml.to_string_lossy().to_string();
+            let out = Command::new("schtasks.exe")
+                .args(["/Create", "/TN", AUTOSTART_TASK_NAME, "/XML", &tmp_str, "/F"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+            let _ = std::fs::remove_file(&tmp_xml);
+            if let Ok(o) = out {
+                if o.status.success() {
+                    return Ok(
+                        "Enabled elevated auto-startup (battery-safe, no UAC prompt).".to_string(),
+                    );
+                }
+            }
         }
     }
 
@@ -1661,6 +1889,34 @@ pub fn set_start_with_windows(enabled: bool, start_minimized: bool) -> Result<St
     };
     set_hkcu_run_entry(&reg_cmd)?;
     Ok("Enabled per-user Windows auto-startup.".to_string())
+}
+
+/// Checks if an existing `\SpellbookAutostart` scheduled task still carries Microsoft's
+/// laptop-hostile defaults (`DisallowStartIfOnBatteries=true`, `StopIfGoingOnBatteries=true`,
+/// or missing `ExecutionTimeLimit=PT0S`), and silently upgrades it in place!
+pub fn repair_autostart_task_if_needed(start_minimized: bool) -> bool {
+    if !is_process_elevated() {
+        return false;
+    }
+    let Ok(out) = Command::new("schtasks.exe")
+        .args(["/Query", "/TN", AUTOSTART_TASK_NAME, "/XML"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    else {
+        return false;
+    };
+    if !out.status.success() {
+        return false;
+    }
+    let xml_text = String::from_utf8_lossy(&out.stdout);
+    let needs_repair = xml_text.contains("<DisallowStartIfOnBatteries>true</DisallowStartIfOnBatteries>")
+        || xml_text.contains("<StopIfGoingOnBatteries>true</StopIfGoingOnBatteries>")
+        || !xml_text.contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>")
+        || !xml_text.contains("<StartWhenAvailable>true</StartWhenAvailable>");
+    if !needs_repair {
+        return false;
+    }
+    set_start_with_windows(true, start_minimized).is_ok()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2183,5 +2439,21 @@ mod tests {
         assert_eq!(adv.dgpu_name.as_deref(), Some("AMD Radeon RX 7700S"));
         assert!(!adv.is_nvidia_gpu);
         assert!(adv.is_amd_dgpu);
+    }
+
+    #[test]
+    fn autostart_xml_allows_battery_and_infinite_runtime() {
+        let xml = build_autostart_task_xml(
+            r"C:\Users\harsh\AppData\Local\Programs\Spellbook\Spellbook.exe",
+            true,
+            r"ROUGH\harsh",
+        );
+        assert!(xml.contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"));
+        assert!(xml.contains("<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>"));
+        assert!(xml.contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"));
+        assert!(xml.contains("<StartWhenAvailable>true</StartWhenAvailable>"));
+        assert!(xml.contains("<RunLevel>HighestAvailable</RunLevel>"));
+        assert!(xml.contains("<Arguments>--minimized</Arguments>"));
+        assert!(xml.contains("<Delay>PT2S</Delay>"));
     }
 }

@@ -183,7 +183,8 @@ export function DisplayView({
   const isEcoActive =
     tel.hw_gpu_eco === true ||
     config.gpu_mode === "eco" ||
-    (config.gpu_mode === "optimized" && tel.power_source === "battery");
+    (config.gpu_mode === "optimized" &&
+      (tel.power_source === "battery" || (Boolean(config.optimized_usbc) && tel.power_source === "usbc")));
 
   const hwBadge = muxRebootPending
     ? "Restart Pending for MUX"
@@ -253,21 +254,48 @@ export function DisplayView({
               <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
                 <Cpu size={15} style={{ color: "var(--accent)" }} /> GPU Mode
               </span>
-              {caps.is_nvidia_gpu !== false && !isEcoActive && (
-                <button
-                  type="button"
-                  className="seg-btn"
-                  style={{ padding: "3px 9px", fontSize: 10.5 }}
-                  disabled={gpuAppsBusy || gpuBusy}
-                  title="Scan only on demand — never wakes a sleeping dGPU automatically"
-                  onClick={() => {
-                    onSetShowGpuHelper(true);
-                    void onRefreshGpuLockingApps();
-                  }}
-                >
-                  <RefreshCw size={10} style={{ verticalAlign: "middle", marginRight: 4 }} />
-                  {gpuAppsBusy ? "Scanning…" : "Check Apps Using dGPU"}
-                </button>
+              {caps.is_nvidia_gpu !== false && (
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+                  {!isEcoActive && (
+                    <button
+                      type="button"
+                      className="seg-btn"
+                      style={{ padding: "3px 9px", fontSize: 10.5 }}
+                      disabled={gpuAppsBusy || gpuBusy}
+                      title="Scan only on demand — never wakes a sleeping dGPU automatically"
+                      onClick={() => {
+                        onSetShowGpuHelper(true);
+                        void onRefreshGpuLockingApps();
+                      }}
+                    >
+                      <RefreshCw size={10} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                      {gpuAppsBusy ? "Scanning…" : "Check Apps"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="seg-btn"
+                    style={{ padding: "3px 9px", fontSize: 10.5 }}
+                    disabled={gpuBusy}
+                    title="Re-scan PCIe, restart NVIDIA driver & refresh Optimus if dGPU ever stalls after Eco or sleep"
+                    onClick={async () => {
+                      onSetGpuBusy(true);
+                      onSetGpuStatusMsg({ text: "Recovering dGPU & refreshing NVIDIA services…", tone: "ok" });
+                      try {
+                        const res = await api.recoverDgpu();
+                        onSetConfig(res.config);
+                        onSetGpuStatusMsg({ text: res.message, tone: res.requires_reboot ? "warn" : "ok" });
+                      } catch (err) {
+                        onSetGpuStatusMsg({ text: String(err), tone: "warn" });
+                      } finally {
+                        onSetGpuBusy(false);
+                      }
+                    }}
+                  >
+                    <Zap size={10} style={{ verticalAlign: "middle", marginRight: 3 }} />
+                    Recover dGPU
+                  </button>
+                </div>
               )}
             </div>
 
@@ -351,6 +379,41 @@ export function DisplayView({
                 );
               })}
             </div>
+
+            {caps.supports_gpu_eco && (
+              <div
+                className="setting-row"
+                style={{
+                  borderBottom: "none",
+                  paddingTop: 10,
+                  paddingBottom: 0,
+                  marginTop: 4,
+                }}
+              >
+                <div>
+                  <div className="setting-label" style={{ fontSize: 12 }}>
+                    Optimized: Keep Eco on USB-C Charger
+                  </div>
+                  <div className="setting-desc">
+                    Avoids waking the dGPU on lower-wattage USB-C PD chargers
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className={`toggle ${config.optimized_usbc ? "on" : ""}`}
+                  disabled={gpuBusy}
+                  onClick={async () => {
+                    try {
+                      onSetConfig(
+                        await api.setGhelperExtras({ optimizedUsbc: !config.optimized_usbc }),
+                      );
+                    } catch (err) {
+                      onSetGpuStatusMsg({ text: String(err), tone: "warn" });
+                    }
+                  }}
+                />
+              </div>
+            )}
           </div>
 
           {gpuStatusMsg && (

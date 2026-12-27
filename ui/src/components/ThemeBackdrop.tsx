@@ -67,18 +67,17 @@ export function ThemeBackdrop({ theme, customTheme, wallpaperUrl, surfaceAppeara
         overflow: "hidden",
       }}
     >
-      {/* Slow-Breathing Ambient Dual Aurora Blooms for Atmospheric Depth */}
+      {/* Zero-GPU-bloat Ambient Dual Aurora Blooms (pure multi-stop gradients, no offscreen blur FBOs) */}
       <div
         className="aurora-orb-1"
         style={{
           position: "absolute",
-          top: "-14%",
-          left: "12%",
-          width: "44vw",
-          height: "44vw",
+          top: "-18%",
+          left: "8%",
+          width: "52vw",
+          height: "52vw",
           borderRadius: "50%",
-          background: `radial-gradient(circle, color-mix(in srgb, var(--accent) ${isLightMode ? "12%" : "18%"}, transparent) 0%, transparent 68%)`,
-          filter: "blur(42px)",
+          background: `radial-gradient(circle, color-mix(in srgb, var(--accent) ${isLightMode ? "11%" : "16%"}, transparent) 0%, color-mix(in srgb, var(--accent) ${isLightMode ? "5%" : "7%"}, transparent) 36%, transparent 72%)`,
           pointerEvents: "none",
         }}
       />
@@ -86,13 +85,12 @@ export function ThemeBackdrop({ theme, customTheme, wallpaperUrl, surfaceAppeara
         className="aurora-orb-2"
         style={{
           position: "absolute",
-          bottom: "-18%",
-          right: "8%",
-          width: "42vw",
-          height: "42vw",
+          bottom: "-22%",
+          right: "4%",
+          width: "50vw",
+          height: "50vw",
           borderRadius: "50%",
-          background: `radial-gradient(circle, color-mix(in srgb, var(--accent-2) ${isLightMode ? "10%" : "15%"}, transparent) 0%, transparent 68%)`,
-          filter: "blur(48px)",
+          background: `radial-gradient(circle, color-mix(in srgb, var(--accent-2) ${isLightMode ? "9%" : "14%"}, transparent) 0%, color-mix(in srgb, var(--accent-2) ${isLightMode ? "4%" : "6%"}, transparent) 36%, transparent 72%)`,
           pointerEvents: "none",
         }}
       />

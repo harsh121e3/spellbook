@@ -668,6 +668,8 @@ pub struct SpellbookConfig {
     pub custom_themes: Vec<CustomTheme>,
     pub performance_mode: PerformanceMode,
     pub gpu_mode: GpuMode,
+    /// When true, Optimized GPU mode also keeps dGPU in Eco when plugged into a USB-C PD charger
+    pub optimized_usbc: bool,
     pub charge_limit_percent: u8,
     /// Temporarily overrides charge limit to 100% until full, then restores `charge_limit_percent`
     pub charge_once_to_100: bool,
@@ -680,6 +682,12 @@ pub struct SpellbookConfig {
     pub touchpad_enabled: bool,
     pub fn_lock: bool,
     pub boot_sound: bool,
+    /// Keeps laptop awake when lid is closed while plugged into AC power (external monitors stay live)
+    pub clamshell_mode: bool,
+    /// Automatically turns off keyboard backlight after N idle seconds on Battery (0 = disabled)
+    pub kb_timeout_battery_secs: u16,
+    /// Automatically turns off keyboard backlight after N idle seconds on AC (0 = disabled)
+    pub kb_timeout_ac_secs: u16,
     pub start_with_windows: bool,
     pub start_minimized: bool,
     pub minimize_to_tray: bool,
@@ -706,6 +714,7 @@ impl Default for SpellbookConfig {
             custom_themes: Vec::new(),
             performance_mode: PerformanceMode::Balanced,
             gpu_mode: GpuMode::Standard,
+            optimized_usbc: false,
             charge_limit_percent: 80,
             charge_once_to_100: false,
             screen_brightness: 75,
@@ -717,6 +726,9 @@ impl Default for SpellbookConfig {
             touchpad_enabled: true,
             fn_lock: false,
             boot_sound: false,
+            clamshell_mode: false,
+            kb_timeout_battery_secs: 0,
+            kb_timeout_ac_secs: 0,
             start_with_windows: false,
             start_minimized: false,
             minimize_to_tray: true,

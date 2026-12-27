@@ -68,21 +68,35 @@ impl AutomationEngine {
     }
 
     /// Evaluates current power source and foreground process once per second.
-    /// - Per-game rules trigger after 2s debounce while that game is in the foreground,
-    ///   and cleanly emit `is_game_exit = true` 3s after leaving so pre-game colour/fans/mode restore!
+    /// - Per-game rules trigger after 2s debounce while that game is in the foreground.
+    /// - While `active_game_still_running` is true (e.g. user Alt-Tabs to Spellbook or Discord),
+    ///   the active game profile stays locked without thrashing fans/GameVisual/Turbo!
+    /// - Once the game process actually exits (`active_game_still_running == false`) for >= 3s,
+    ///   cleanly emits `is_game_exit = true` so pre-game colour/fans/mode restore!
     /// - AC <-> Battery switching ONLY runs when `cfg.auto_switch_on_power` is explicitly `true`.
     pub fn evaluate(
         &mut self,
         cfg: &AutomationConfig,
         power_source: PowerSource,
         foreground_proc: Option<&str>,
+        active_game_still_running: bool,
+    ) -> Option<AutoApplyAction> {
+        self.evaluate_at(cfg, power_source, foreground_proc, active_game_still_running, Instant::now())
+    }
+
+    pub fn evaluate_at(
+        &mut self,
+        cfg: &AutomationConfig,
+        power_source: PowerSource,
+        foreground_proc: Option<&str>,
+        active_game_still_running: bool,
+        now: Instant,
     ) -> Option<AutoApplyAction> {
         if !cfg.enabled || cfg.paused {
             return None;
         }
 
         let on_ac = power_source != PowerSource::Battery;
-        let now = Instant::now();
         let enter_debounce = Duration::from_secs(2);
         let exit_debounce = Duration::from_secs(3);
 
@@ -137,8 +151,15 @@ impl AutomationEngine {
 
         self.pending_app_rule = None;
 
-        // 2. If a game profile was active and foreground left it for >= 3s, restore pre-game state!
+        // 2. If a game profile is active:
+        //    - If the game executable is still running (Alt-Tab / overlay / checking Spellbook),
+        //      keep the game profile active with zero thrashing!
+        //    - Only restore pre-game state 3s after the game process has actually exited.
         if let Some(prev_rule) = self.active_app_rule.clone() {
+            if active_game_still_running {
+                self.app_exit_since = None;
+                return None;
+            }
             match self.app_exit_since {
                 Some(since) if now.duration_since(since) >= exit_debounce => {
                     self.active_app_rule = None;
@@ -211,5 +232,62 @@ impl AutomationEngine {
         }
 
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_cfg() -> AutomationConfig {
+        let mut cfg = AutomationConfig::default();
+        cfg.app_rules.push(AppAutomationRule {
+            process_name: "nightreign.exe".to_string(),
+            display_name: Some("ELDEN RING NIGHTREIGN".to_string()),
+            exe_path: None,
+            mode: PerformanceMode::Turbo,
+            fan_preset: Some("gaming_chill".to_string()),
+            refresh_rate_hz: Some(144),
+            keyboard_brightness: None,
+            light_mode: None,
+            light_color_hex: None,
+            visual_mode: None,
+            theme: None,
+        });
+        cfg
+    }
+
+    #[test]
+    fn alt_tab_holds_game_profile_until_process_exits() {
+        let cfg = sample_cfg();
+        let mut eng = AutomationEngine::new();
+        let t0 = Instant::now();
+
+        // First foreground hit starts 2s debounce
+        assert!(eng.evaluate_at(&cfg, PowerSource::Barrel, Some("nightreign.exe"), true, t0).is_none());
+        let entered = eng
+            .evaluate_at(&cfg, PowerSource::Barrel, Some("nightreign.exe"), true, t0 + Duration::from_secs(2))
+            .expect("should enter game profile after 2s debounce");
+        assert!(entered.is_game_enter);
+        assert_eq!(entered.mode, PerformanceMode::Turbo);
+
+        // User Alt-Tabs to Spellbook while nightreign.exe is still running -> must NOT exit!
+        assert!(eng
+            .evaluate_at(&cfg, PowerSource::Barrel, Some("Spellbook.exe"), true, t0 + Duration::from_secs(10))
+            .is_none());
+        assert!(eng
+            .evaluate_at(&cfg, PowerSource::Barrel, Some("Spellbook.exe"), true, t0 + Duration::from_secs(25))
+            .is_none());
+        assert_eq!(eng.active_rule_name().as_deref(), Some("nightreign.exe"));
+
+        // Now game actually exits -> starts 3s exit debounce, then cleanly restores
+        assert!(eng
+            .evaluate_at(&cfg, PowerSource::Barrel, Some("explorer.exe"), false, t0 + Duration::from_secs(30))
+            .is_none());
+        let exited = eng
+            .evaluate_at(&cfg, PowerSource::Barrel, Some("explorer.exe"), false, t0 + Duration::from_secs(33))
+            .expect("should emit game exit once process stopped for 3s");
+        assert!(exited.is_game_exit);
+        assert!(eng.active_rule_name().is_none());
     }
 }

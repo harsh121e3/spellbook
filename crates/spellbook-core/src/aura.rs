@@ -316,6 +316,28 @@ pub fn apply_aura(
     Ok(())
 }
 
+/// Fast hardware-only keyboard brightness toggle (used by Keyboard Backlight Auto-Timeout)
+/// that turns backlight off/on without touching saved config or rewriting RGB mode packets.
+pub fn set_keyboard_brightness_only(acpi: &AsusAcpi, brightness: u8) {
+    let clamped = brightness.clamp(0, 3);
+    let bright_pkt = build_brightness_packet(clamped);
+    if has_aura_hid_device() {
+        if let Ok(api) = HidApi::new() {
+            for info in api.device_list() {
+                if info.vendor_id() == ASUS_VID && AURA_PIDS.contains(&info.product_id()) {
+                    if let Ok(dev) = info.open_device(&api) {
+                        let _ = dev.send_feature_report(&bright_pkt);
+                    }
+                }
+            }
+        }
+    }
+    if acpi.is_connected() {
+        let level = (clamped as i32) & 0x7F;
+        let _ = acpi.device_set(dev::TUF_KB_BRIGHTNESS, 0x80 | level);
+    }
+}
+
 pub fn has_aura_hid_device() -> bool {
     *HAS_AURA_HID_CACHE.get_or_init(|| {
         HidApi::new()

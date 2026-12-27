@@ -4166,7 +4166,7 @@ export function App() {
                       <div className="setting-label">Run on Windows Startup</div>
                       <div className="setting-desc">
                         {caps.is_admin
-                          ? "Task Scheduler logon task (Admin, zero UAC prompt)"
+                          ? "Task Scheduler logon task (Admin, battery-safe, unlimited runtime, zero UAC)"
                           : "Starts automatically when you sign in to Windows"}
                       </div>
                     </div>
@@ -4214,7 +4214,7 @@ export function App() {
                   <div className="setting-row">
                     <div>
                       <div className="setting-label">Minimize to Tray on Close</div>
-                      <div className="setting-desc">Keep Fn-key listener, automation & HUD running</div>
+                      <div className="setting-desc">Auto-hibernates UI (~20 MB RAM) while Fn-keys, Sleep/Wake recovery &amp; HUD stay active</div>
                     </div>
                     <button
                       className={`toggle ${config.minimize_to_tray ? "on" : ""}`}
@@ -4227,6 +4227,31 @@ export function App() {
                           }),
                         )
                       }
+                    />
+                  </div>
+                  <div className="setting-row" style={{ borderBottom: "none", paddingBottom: 0 }}>
+                    <div>
+                      <div className="setting-label">Clamshell Mode (Keep Awake on Lid Close · AC)</div>
+                      <div className="setting-desc">Keeps laptop awake when lid is closed on AC power for external monitor setups</div>
+                    </div>
+                    <button
+                      className={`toggle ${config.clamshell_mode ? "on" : ""}`}
+                      onClick={async () => {
+                        setStartupMsg(null);
+                        try {
+                          const updated = await api.setGhelperExtras({
+                            clamshellMode: !config.clamshell_mode,
+                          });
+                          setConfig(updated);
+                          setStartupMsg(
+                            updated.clamshell_mode
+                              ? "Clamshell Mode enabled — closing lid on AC stays awake."
+                              : "Clamshell Mode disabled — closing lid on AC sleeps normally.",
+                          );
+                        } catch (err) {
+                          setStartupMsg(String(err));
+                        }
+                      }}
                     />
                   </div>
                 </div>
@@ -4381,7 +4406,7 @@ export function App() {
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <span className="status-pill">
-                          Spellbook v{appUpdate?.current_version ?? "1.5.0"}
+                          Spellbook v{appUpdate?.current_version ?? "1.6.0"}
                         </span>
                         <button
                           type="button"
@@ -4396,10 +4421,10 @@ export function App() {
                     </div>
                     <div className="setting-row">
                       <div>
-                        <div className="setting-label">Tray & Background Listeners</div>
-                        <div className="setting-desc">Fn-key hook, HID macro listener, ETW FPS & Game Auto-Boost</div>
+                        <div className="setting-label">Tray Memory Saver &amp; Listeners</div>
+                        <div className="setting-desc">WebView2 hibernation (~20 MB idle), Sleep/Wake recovery, Fn-keys, ETW FPS &amp; Game Auto-Boost</div>
                       </div>
-                      <span className="status-pill">{config.minimize_to_tray ? "Tray Resident" : "Direct Close"}</span>
+                      <span className="status-pill">{config.minimize_to_tray ? "Tray Hibernation" : "Direct Close"}</span>
                     </div>
                   </div>
                 </div>

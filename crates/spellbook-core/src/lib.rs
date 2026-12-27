@@ -28,14 +28,14 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use hidapi::HidApi;
 use serde::{Deserialize, Serialize};
 use sysinfo::System;
 
 use crate::acpi::{dev, AsusAcpi, FanChannel, GpuMode, PerformanceMode};
-use crate::aura::{apply_aura, has_aura_hid_device, AuraMode};
+use crate::aura::{apply_aura, has_aura_hid_device, set_keyboard_brightness_only, AuraMode};
 use crate::automation::{AutoApplyAction, AutomationEngine};
 use crate::config::{
     AuraConfig, AutomationConfig, CustomTheme, HotkeyBindings, HudOverlayConfig,
@@ -47,14 +47,15 @@ use crate::pawn::{PawnIo, PawnStatus};
 use crate::services::AsusServicesStatus;
 use crate::system_info::{
     browse_for_game_exe, ensure_high_perf_gpu_preference, get_lcd_brightness,
-    get_start_with_windows, is_process_elevated, is_protected_system_process, launch_game_exe,
-    list_running_app_exes, pin_lively_wallpaper_to_igpu, query_battery_health,
+    get_start_with_windows, get_user_idle_secs, is_process_elevated, is_process_running_by_name,
+    is_protected_system_process, launch_game_exe, list_running_app_exes,
+    pin_lively_wallpaper_to_igpu, pin_self_to_igpu, query_battery_health,
     query_device_model_and_bios, query_gpu_inventory, query_nvidia_dgpu_pnp_status,
     query_process_name_by_pid, query_windows_accent_hex, recover_nvidia_dgpu_pnp,
-    restart_nvidia_container_services, resume_lively_after_gpu_switch, scan_installed_games,
-    set_lcd_brightness, set_start_with_windows, stop_nvidia_container_services,
-    suspend_lively_for_gpu_switch, terminate_user_process, BatteryHealthInfo, GpuInventory,
-    InstalledGame,
+    repair_autostart_task_if_needed, restart_nvidia_container_services,
+    resume_lively_after_gpu_switch, scan_installed_games, set_clamshell_mode, set_lcd_brightness,
+    set_start_with_windows, stop_nvidia_container_services, suspend_lively_for_gpu_switch,
+    terminate_user_process, BatteryHealthInfo, GpuInventory, InstalledGame,
 };
 use crate::telemetry::{
     logical_drives_bitmask, open_drive_in_explorer, read_power_source, sample_storage_and_drives,
@@ -177,15 +178,24 @@ pub struct SpellbookBackend {
     latest_telemetry: Mutex<Option<TelemetrySnapshot>>,
     cached_capabilities: Mutex<Option<HardwareCapabilities>>,
     last_power_on_ac: Mutex<Option<bool>>,
+    last_power_source: Mutex<Option<PowerSource>>,
     pending_eco_switch: Mutex<Option<(bool, Instant)>>,
     last_cap_assert: Mutex<Instant>,
     boot_cap_reasserted: Mutex<bool>,
+    last_wall_tick: Mutex<(SystemTime, Instant)>,
+    kb_idle_dimmed: Mutex<bool>,
     started_at: Instant,
     is_amd_cpu: bool,
     gpu_inventory: GpuInventory,
 }
 
 impl SpellbookBackend {
+    /// Returns whether Optimized GPU mode should engage Eco for a given power source
+    /// (always on Battery; also on USB-C PD chargers when `optimized_usbc` is enabled).
+    pub fn should_use_eco_in_optimized(cfg: &SpellbookConfig, ps: PowerSource) -> bool {
+        ps == PowerSource::Battery || (cfg.optimized_usbc && ps == PowerSource::UsbC)
+    }
+
     pub fn new() -> Self {
         let acpi = AsusAcpi::connect();
         let mut config = SpellbookConfig::load();
@@ -205,14 +215,23 @@ impl SpellbookBackend {
             || cpu_brand.to_ascii_lowercase().contains("ryzen");
         let gpu_inventory = query_gpu_inventory(is_amd_cpu);
 
-        // Proactively pin Lively Wallpaper executables to Power Saving (iGPU) on startup
-        // so desktop video wallpapers never hold the discrete GPU awake or interfere with Eco switching.
-        std::thread::spawn(|| {
+        // Background startup hygiene:
+        // 1) Pin Spellbook.exe & Lively Wallpaper executables to Power Saving (iGPU)
+        // 2) Auto-repair legacy Task Scheduler autostart tasks that blocked startup on battery!
+        let startup_enabled = config.start_with_windows;
+        let startup_minimized = config.start_minimized;
+        std::thread::spawn(move || {
+            let _ = pin_self_to_igpu();
             let pinned = pin_lively_wallpaper_to_igpu(None);
             if pinned > 0 {
                 append_log(&format!(
                     "Pinned {pinned} Lively Wallpaper executable(s) to Power Saving (iGPU)"
                 ));
+            }
+            if startup_enabled && repair_autostart_task_if_needed(startup_minimized) {
+                append_log(
+                    "Auto-repaired Windows Autostart task (enabled battery startup + unlimited runtime)",
+                );
             }
         });
 
@@ -227,8 +246,8 @@ impl SpellbookBackend {
             if mux_ult == Some(true) {
                 config.gpu_mode = GpuMode::Ultimate;
             } else if config.gpu_mode == GpuMode::Optimized {
-                // Enforce Optimized state on startup: Eco on battery, Standard on AC
-                let want_eco = !initial_on_ac;
+                // Enforce Optimized state on startup: Eco on battery (and optional USB-C), Standard on AC
+                let want_eco = Self::should_use_eco_in_optimized(&config, initial_ps);
                 if eco_flag != Some(want_eco) {
                     if want_eco {
                         crate::nvml::shutdown_for_eco();
@@ -312,9 +331,12 @@ impl SpellbookBackend {
             latest_telemetry: Mutex::new(None),
             cached_capabilities: Mutex::new(None),
             last_power_on_ac: Mutex::new(Some(initial_on_ac)),
+            last_power_source: Mutex::new(Some(initial_ps)),
             pending_eco_switch: Mutex::new(None),
             last_cap_assert: Mutex::new(Instant::now()),
             boot_cap_reasserted: Mutex::new(false),
+            last_wall_tick: Mutex::new((SystemTime::now(), Instant::now())),
+            kb_idle_dimmed: Mutex::new(false),
             started_at: Instant::now(),
             is_amd_cpu,
             gpu_inventory,
@@ -1040,7 +1062,8 @@ impl SpellbookBackend {
                     };
                 }
                 let (ps, _) = read_power_source(&self.acpi);
-                let want_eco = ps == PowerSource::Battery;
+                let cfg_snap = self.get_config();
+                let want_eco = Self::should_use_eco_in_optimized(&cfg_snap, ps);
                 let mut dgpu_attached = true;
                 let mut lively_restarted = false;
                 let nv_unhealthy = !want_eco
@@ -1181,6 +1204,57 @@ impl SpellbookBackend {
         let ok = recover_nvidia_dgpu_pnp();
         append_log(&format!("NVIDIA dGPU re-attach retry result: healthy={ok}"));
         ok
+    }
+
+    /// One-click G-Helper-style discrete GPU recovery: releases wallpaper locks, clears ACPI Eco,
+    /// re-scans/enables/restarts the NVIDIA PnP node, and refreshes NVIDIA Display Container services.
+    pub fn recover_dgpu(&self) -> GpuSwitchResult {
+        if !self.acpi.is_connected() {
+            return GpuSwitchResult {
+                config: self.get_config(),
+                message: "ATKACPI not connected — cannot re-initialize hardware GPU.".to_string(),
+                requires_reboot: false,
+                confirmed_eco: None,
+                hw_mux_ultimate: None,
+            };
+        }
+        let suspended_lively = suspend_lively_for_gpu_switch();
+        let _ = self.acpi.set_gpu_eco(false);
+        std::thread::sleep(Duration::from_millis(500));
+        let mut attached = self.ensure_dgpu_present_after_wake();
+        if self.gpu_inventory.is_nvidia_gpu {
+            restart_nvidia_container_services();
+            std::thread::sleep(Duration::from_millis(450));
+            if !attached {
+                attached = self.ensure_dgpu_present_after_wake();
+            }
+            crate::nvml::resume_from_eco();
+        }
+        if let Some(lively_exe) = suspended_lively {
+            resume_lively_after_gpu_switch(lively_exe);
+        }
+        let live_eco = self.acpi.get_gpu_eco();
+        let mut cfg = self.config.lock().expect("config mutex poisoned");
+        if attached && cfg.gpu_mode == GpuMode::Eco {
+            cfg.gpu_mode = GpuMode::Standard;
+            let _ = cfg.save();
+        }
+        let out_cfg = cfg.clone();
+        drop(cfg);
+        append_log(&format!(
+            "recover_dgpu(): attached={attached}, live_eco={live_eco:?}"
+        ));
+        GpuSwitchResult {
+            config: out_cfg,
+            message: if attached {
+                "Dedicated GPU recovered & verified online (NVIDIA services refreshed).".to_string()
+            } else {
+                "Attempted PnP rescan & driver restart, but Windows still reports the dGPU disconnected — restart Windows to re-attach it cleanly.".to_string()
+            },
+            requires_reboot: !attached,
+            confirmed_eco: live_eco,
+            hw_mux_ultimate: self.acpi.get_gpu_mux_ultimate(),
+        }
     }
 
     pub fn set_gpu_mode(&self, mode: GpuMode) -> (SpellbookConfig, String) {
@@ -1325,6 +1399,9 @@ impl SpellbookBackend {
         )?;
         cfg.aura = aura;
         let _ = cfg.save();
+        if let Ok(mut dimmed) = self.kb_idle_dimmed.lock() {
+            *dimmed = false;
+        }
         Ok(cfg.clone())
     }
 
@@ -1443,6 +1520,50 @@ impl SpellbookBackend {
         cfg.clone()
     }
 
+    pub fn set_ghelper_extras(
+        &self,
+        optimized_usbc: Option<bool>,
+        clamshell_mode: Option<bool>,
+        kb_timeout_battery_secs: Option<u16>,
+        kb_timeout_ac_secs: Option<u16>,
+    ) -> Result<SpellbookConfig, String> {
+        if let Some(cs) = clamshell_mode {
+            set_clamshell_mode(cs)?;
+            append_log(&format!("Clamshell mode updated: enabled={cs}"));
+        }
+        let mut should_recheck_optimized = false;
+        let out = {
+            let mut cfg = self.config.lock().expect("config mutex poisoned");
+            if let Some(usbc) = optimized_usbc {
+                if cfg.optimized_usbc != usbc {
+                    cfg.optimized_usbc = usbc;
+                    should_recheck_optimized = cfg.gpu_mode == GpuMode::Optimized;
+                }
+            }
+            if let Some(cs) = clamshell_mode {
+                cfg.clamshell_mode = cs;
+            }
+            if let Some(tb) = kb_timeout_battery_secs {
+                cfg.kb_timeout_battery_secs = tb.min(3600);
+            }
+            if let Some(ta) = kb_timeout_ac_secs {
+                cfg.kb_timeout_ac_secs = ta.min(3600);
+            }
+            let _ = cfg.save();
+            cfg.clone()
+        };
+        if should_recheck_optimized && self.acpi.is_connected() {
+            let (ps, _) = read_power_source(&self.acpi);
+            let want_eco = Self::should_use_eco_in_optimized(&out, ps);
+            if self.acpi.get_gpu_eco() != Some(want_eco) {
+                if let Ok(mut pending) = self.pending_eco_switch.lock() {
+                    *pending = Some((want_eco, Instant::now() + Duration::from_secs(1)));
+                }
+            }
+        }
+        Ok(out)
+    }
+
     pub fn set_startup_registration(
         &self,
         enabled: bool,
@@ -1488,7 +1609,8 @@ impl SpellbookBackend {
         let (ps, _) = read_power_source(&self.acpi);
         let should_use_dgpu = cfg.gpu_mode == GpuMode::Standard
             || cfg.gpu_mode == GpuMode::Ultimate
-            || (cfg.gpu_mode == GpuMode::Optimized && ps != PowerSource::Battery);
+            || (cfg.gpu_mode == GpuMode::Optimized
+                && !Self::should_use_eco_in_optimized(&cfg, ps));
         if should_use_dgpu {
             ensure_high_perf_gpu_preference(exe_path);
             if self.acpi.is_connected()
@@ -1618,12 +1740,90 @@ impl SpellbookBackend {
     }
 
     /// Runs 1 Hz background watchers that should work independently of Per-App Automation:
+    /// - Sleep / Hibernate Wake auto-recovery (re-applies Battery Cap, Profile/Fans, Aura, Fn-Lock)
+    /// - Keyboard Backlight Idle Auto-Timeout (Battery & AC)
     /// - Charge Once to 100% auto-restore when battery reaches >= 99%
-    /// - GPU `Optimized` auto Eco on battery / Standard on AC
+    /// - GPU `Optimized` auto Eco on battery (and optional USB-C) / Standard on AC
     /// - Display `Auto Refresh on AC / Battery` when Automation isn't already managing Hz
     pub fn tick_power_watchers(&self, snap: &TelemetrySnapshot) -> Vec<WatcherNotice> {
         let mut notices = Vec::new();
         let cfg = self.get_config();
+        let on_ac = snap.power_source != PowerSource::Battery;
+        let want_eco_now = Self::should_use_eco_in_optimized(&cfg, snap.power_source);
+
+        // 0. Sleep / Hibernate Wake Detection & Automatic Hardware Recovery (G-Helper style)
+        let resumed_from_sleep = if let Ok(mut last) = self.last_wall_tick.lock() {
+            let now_sys = SystemTime::now();
+            let now_inst = Instant::now();
+            let wall_delta = now_sys
+                .duration_since(last.0)
+                .unwrap_or_else(|_| Duration::from_secs(0));
+            *last = (now_sys, now_inst);
+            wall_delta >= Duration::from_secs(20)
+        } else {
+            false
+        };
+
+        if resumed_from_sleep {
+            append_log("Sleep/Wake resume detected — restoring battery cap, power profile, fans & keyboard light");
+            std::thread::sleep(Duration::from_millis(1100));
+            if self.acpi.is_connected() {
+                let target_cap = if cfg.charge_once_to_100 {
+                    100
+                } else {
+                    cfg.charge_limit_percent
+                };
+                let _ = self.acpi.set_battery_limit(target_cap);
+                let _ = self.acpi.set_performance_mode(cfg.performance_mode);
+                let prof = Self::profile_for(&cfg, cfg.performance_mode);
+                self.apply_profile_hardware(prof, 0, 0, cfg.gpu_mode);
+                let _ = self.acpi.set_fn_lock(cfg.fn_lock);
+                let _ = apply_aura(
+                    &self.acpi,
+                    cfg.aura.mode,
+                    cfg.aura.speed,
+                    cfg.aura.brightness,
+                    &cfg.aura.color1_hex,
+                    &cfg.aura.color2_hex,
+                    cfg.aura.awake_keyboard,
+                    cfg.aura.boot_keyboard,
+                    cfg.aura.sleep_keyboard,
+                );
+                if let Ok(mut dimmed) = self.kb_idle_dimmed.lock() {
+                    *dimmed = false;
+                }
+                if cfg.gpu_mode == GpuMode::Optimized
+                    && self.acpi.get_gpu_mux_ultimate() != Some(true)
+                    && self.acpi.get_gpu_eco() != Some(want_eco_now)
+                {
+                    if let Ok(mut pending) = self.pending_eco_switch.lock() {
+                        *pending = Some((want_eco_now, Instant::now() + Duration::from_secs(2)));
+                    }
+                }
+            }
+        }
+
+        // 0b. Keyboard Backlight Auto-Timeout on Idle (Battery & AC, zero-CPU Win32 GetLastInputInfo)
+        let kb_timeout = if on_ac {
+            cfg.kb_timeout_ac_secs
+        } else {
+            cfg.kb_timeout_battery_secs
+        };
+        if let Ok(mut dimmed) = self.kb_idle_dimmed.lock() {
+            if kb_timeout > 0 && cfg.aura.brightness > 0 {
+                let idle_secs = get_user_idle_secs();
+                if !*dimmed && idle_secs >= u32::from(kb_timeout) {
+                    *dimmed = true;
+                    set_keyboard_brightness_only(&self.acpi, 0);
+                } else if *dimmed && idle_secs < 2 {
+                    *dimmed = false;
+                    set_keyboard_brightness_only(&self.acpi, cfg.aura.brightness);
+                }
+            } else if *dimmed {
+                *dimmed = false;
+                set_keyboard_brightness_only(&self.acpi, cfg.aura.brightness);
+            }
+        }
 
         // 1. Charge Once to 100% completion watcher
         if cfg.charge_once_to_100 && snap.battery_percent.unwrap_or(0) >= 99 {
@@ -1639,8 +1839,7 @@ impl SpellbookBackend {
             });
         }
 
-        // 2. AC <-> Battery power source transition watcher
-        let on_ac = snap.power_source != PowerSource::Battery;
+        // 2. AC / USB-C / Battery power source transition watcher
         let transitioned = if let Ok(mut prev) = self.last_power_on_ac.lock() {
             let changed = *prev != Some(on_ac);
             *prev = Some(on_ac);
@@ -1648,8 +1847,15 @@ impl SpellbookBackend {
         } else {
             false
         };
+        let ps_changed = if let Ok(mut prev_ps) = self.last_power_source.lock() {
+            let changed = *prev_ps != Some(snap.power_source);
+            *prev_ps = Some(snap.power_source);
+            changed
+        } else {
+            false
+        };
 
-        if transitioned {
+        if transitioned || ps_changed {
             // Re-assert active battery cap on charger plug/unplug
             if self.acpi.is_connected() {
                 let target_cap = if cfg.charge_once_to_100 {
@@ -1666,26 +1872,30 @@ impl SpellbookBackend {
                 && self.acpi.is_connected()
                 && self.acpi.get_gpu_mux_ultimate() != Some(true)
             {
-                let want_eco = !on_ac;
-                if want_eco {
-                    crate::nvml::shutdown_for_eco();
+                let want_eco = want_eco_now;
+                if self.acpi.get_gpu_eco() != Some(want_eco) {
+                    if want_eco {
+                        crate::nvml::shutdown_for_eco();
+                    }
+                    let settle = if want_eco {
+                        Duration::from_secs(3)
+                    } else {
+                        Duration::from_secs(2)
+                    };
+                    if let Ok(mut pending) = self.pending_eco_switch.lock() {
+                        *pending = Some((want_eco, Instant::now() + settle));
+                    }
+                    append_log(&format!(
+                        "Scheduled Optimized GPU switch after {}s settle: ps={:?} -> eco={want_eco}",
+                        settle.as_secs(),
+                        snap.power_source
+                    ));
                 }
-                let settle = if want_eco {
-                    Duration::from_secs(3)
-                } else {
-                    Duration::from_secs(2)
-                };
-                if let Ok(mut pending) = self.pending_eco_switch.lock() {
-                    *pending = Some((want_eco, Instant::now() + settle));
-                }
-                append_log(&format!(
-                    "Scheduled Optimized GPU switch after {}s settle: on_ac={on_ac} -> eco={want_eco}",
-                    settle.as_secs()
-                ));
             }
 
             // Standalone Auto Refresh ONLY if explicitly enabled alongside AC/Battery switching
-            if cfg.screen_auto_refresh
+            if transitioned
+                && cfg.screen_auto_refresh
                 && cfg.automation.auto_switch_on_power
                 && (!cfg.automation.enabled || cfg.automation.paused)
             {
@@ -1762,10 +1972,10 @@ impl SpellbookBackend {
             }
         }
 
-        // Self-healing Optimized guard: if plugged into AC in Optimized mode yet hardware Eco is still stuck ON
+        // Self-healing Optimized guard: if AC should be in Standard yet hardware Eco is still stuck ON
         // (e.g. after sleep/wake or driver stall), automatically queue an Eco OFF wake.
         if !transitioned
-            && on_ac
+            && !want_eco_now
             && cfg.gpu_mode == GpuMode::Optimized
             && self.acpi.is_connected()
             && self.acpi.get_gpu_mux_ultimate() != Some(true)
@@ -1793,7 +2003,7 @@ impl SpellbookBackend {
         };
 
         if let Some(want_eco) = due_eco {
-            let still_matches = want_eco == !on_ac;
+            let still_matches = want_eco == want_eco_now;
             if still_matches
                 && cfg.gpu_mode == GpuMode::Optimized
                 && self.acpi.is_connected()
@@ -1863,9 +2073,40 @@ impl SpellbookBackend {
     /// Keyboard Light Effect & Colour, GameVisual & Theme) and restore it cleanly upon exiting the game!
     pub fn tick_automation(&self, snap: &TelemetrySnapshot) -> Option<(AutoApplyAction, SpellbookConfig)> {
         let auto_cfg = self.get_config().automation;
+        let active_rule_exe = self
+            .automation
+            .lock()
+            .ok()
+            .and_then(|e| e.active_rule_name());
+        // Only query running process list when a game profile is active AND foreground left it
+        // (prevents Alt-Tabbing to Spellbook/Discord from falsely exiting the game profile!)
+        let active_game_still_running = match active_rule_exe.as_deref() {
+            Some(rule_exe) => {
+                let fg_matches = snap
+                    .foreground_process
+                    .as_deref()
+                    .map(|fg| {
+                        let a = fg.trim().to_ascii_lowercase();
+                        let b = rule_exe.trim().to_ascii_lowercase();
+                        a == b || a == format!("{b}.exe") || format!("{a}.exe") == b
+                    })
+                    .unwrap_or(false);
+                if fg_matches {
+                    true
+                } else {
+                    is_process_running_by_name(rule_exe)
+                }
+            }
+            None => false,
+        };
         let action = {
             let mut engine = self.automation.lock().ok()?;
-            engine.evaluate(&auto_cfg, snap.power_source, snap.foreground_process.as_deref())?
+            engine.evaluate(
+                &auto_cfg,
+                snap.power_source,
+                snap.foreground_process.as_deref(),
+                active_game_still_running,
+            )?
         };
 
         // Case 1: Exiting a game -> restore exact pre-game snapshot!
@@ -2006,6 +2247,9 @@ impl SpellbookBackend {
         gpu_mode: GpuMode,
         battery_pct: Option<u8>,
     ) {
+        if self.kb_idle_dimmed.lock().map(|d| *d).unwrap_or(false) {
+            return;
+        }
         let light = self.get_config().aura;
         let _ = light_engine::tick_dynamic_light(
             &self.acpi,
@@ -2087,5 +2331,24 @@ impl SpellbookBackend {
 impl Default for SpellbookBackend {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn optimized_usbc_controls_eco_on_usbc_power() {
+        let mut cfg = SpellbookConfig::default();
+        cfg.optimized_usbc = false;
+        assert!(SpellbookBackend::should_use_eco_in_optimized(&cfg, PowerSource::Battery));
+        assert!(!SpellbookBackend::should_use_eco_in_optimized(&cfg, PowerSource::UsbC));
+        assert!(!SpellbookBackend::should_use_eco_in_optimized(&cfg, PowerSource::Barrel));
+
+        cfg.optimized_usbc = true;
+        assert!(SpellbookBackend::should_use_eco_in_optimized(&cfg, PowerSource::Battery));
+        assert!(SpellbookBackend::should_use_eco_in_optimized(&cfg, PowerSource::UsbC));
+        assert!(!SpellbookBackend::should_use_eco_in_optimized(&cfg, PowerSource::Barrel));
     }
 }

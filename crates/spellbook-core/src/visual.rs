@@ -259,13 +259,27 @@ pub fn apply_visual(mode: VisualMode, color_temp: u8) -> Result<(), String> {
         output = run_splendid(&exe, &args)?;
     }
 
+    let summary = if output.is_empty() {
+        "OK".to_string()
+    } else {
+        let first_line = output
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .unwrap_or("OK");
+        if first_line.len() > 96 {
+            format!("{}...", &first_line[..96])
+        } else {
+            first_line.to_string()
+        }
+    };
     append_log(&format!(
         "GameVisual applied: mode={} ({}), temp={} ({}) -> {}",
         mode.display_name(),
         mode.command_id(),
         wb,
         color_temp_label(wb),
-        if output.is_empty() { "OK" } else { &output }
+        summary
     ));
 
     Ok(())

@@ -60,12 +60,13 @@ fn main() {
             std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &wv2_dir);
         }
     }
-    // Allow startup portal animations & anime fight clips to play audio immediately on launch
+    // Keep WebView2 ultra-lightweight (cap V8 heap, disable unneeded Chromium background services
+    // & GPU shader disk cache) while still allowing theme startup animations to play audio cleanly.
     if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
         unsafe {
             std::env::set_var(
                 "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-                "--autoplay-policy=no-user-gesture-required",
+                "--autoplay-policy=no-user-gesture-required --disable-extensions --disable-background-networking --disable-default-apps --disable-sync --disable-component-update --disable-gpu-shader-disk-cache --js-flags=--max-old-space-size=128",
             );
         }
     }
