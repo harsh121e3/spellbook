@@ -43,7 +43,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { api, isTauri } from "./api";
+import { APP_VERSION, api, isTauri } from "./api";
 import abyssArt from "./assets/crests/abyssal-deep.jpg";
 import wyrmArt from "./assets/crests/alabaster-wyrm.jpg";
 import sorceressArt from "./assets/crests/arcane-sorceress.jpg";
@@ -74,6 +74,7 @@ import { UpdatesView } from "./components/UpdatesView";
 import { WorldParticles } from "./components/WorldParticles";
 import {
   DEFAULT_WYRM_OVERRIDES,
+  SPECIAL_THEME_DASHBOARD,
   SPECIAL_THEME_LIGHTING,
   THEMES,
   applyThemeToDocument,
@@ -83,12 +84,14 @@ import {
   isSpecialTheme,
   loadSavedAppearance,
   loadStartupThemeMode,
+  loadThemeDashboardSync,
   loadThemeLightingSync,
   loadVampireFont,
   loadWyrmOverrides,
   resolveSystemPrefersLight,
   saveAppearance,
   saveStartupThemeMode,
+  saveThemeDashboardSync,
   saveThemeLightingSync,
   saveVampireFont,
   saveWyrmOverrides,
@@ -239,9 +242,13 @@ export function App() {
   const [themeLightingSync, setThemeLightingSync] = useState<boolean>(() => loadThemeLightingSync());
   const themeLightingSyncRef = useRef<boolean>(themeLightingSync);
   themeLightingSyncRef.current = themeLightingSync;
+  const [themeDashboardSync, setThemeDashboardSync] = useState<boolean>(() => loadThemeDashboardSync());
+  const themeDashboardSyncRef = useRef<boolean>(themeDashboardSync);
+  themeDashboardSyncRef.current = themeDashboardSync;
   const [specialSweepClass, setSpecialSweepClass] = useState<string>("");
   const [arcaneBloomKey, setArcaneBloomKey] = useState(0);
   const prevAuraBeforeThemeSyncRef = useRef<AuraConfig | null>(null);
+  const prevLayoutBeforeThemeSyncRef = useRef<HomeLayout | null>(null);
   const prevEffectTriggerRef = useRef<string>("");
   const [activeWallpaperUrl, setActiveWallpaperUrl] = useState<string | null>(null);
   const [activeEmblemUrl, setActiveEmblemUrl] = useState<string | null>(null);
@@ -791,6 +798,24 @@ export function App() {
     return updated;
   };
 
+  const normalizeHomeLayout = (raw?: string | null): HomeLayout => {
+    if (raw === "grimoire" || raw === "cyber" || raw === "zen" || raw === "focus" || raw === "classic") {
+      return raw;
+    }
+    return "classic";
+  };
+
+  const isValidHomeLayout = (raw?: string | null): raw is HomeLayout =>
+    raw === "classic" || raw === "focus" || raw === "grimoire" || raw === "cyber" || raw === "zen";
+
+  const DASHBOARD_LABELS: Record<HomeLayout, string> = {
+    classic: "Arcane Altar",
+    focus: "G-Helper Focus",
+    grimoire: "Fantasy Grimoire",
+    cyber: "Cyber Cockpit",
+    zen: "Zen Minimal",
+  };
+
   const handleTheme = async (
     theme: SpellbookConfig["theme"],
     customHex?: string,
@@ -799,21 +824,64 @@ export function App() {
     setRandomPreviewTheme(null);
     const mode = appearanceOverride ?? surfaceAppearanceRef.current;
     const prevAura = configRef.current?.aura;
-    const next = await api.setTheme(theme, customHex);
-    setConfig(next);
-    applyThemeToDocument(next.theme, next.custom_accent_hex, caps?.windows_accent_hex, mode, next.custom_themes);
+    const prevLayout = normalizeHomeLayout(configRef.current?.home_layout);
+    let latest = await api.setTheme(theme, customHex);
+    setConfig(latest);
+    applyThemeToDocument(latest.theme, latest.custom_accent_hex, caps?.windows_accent_hex, mode, latest.custom_themes);
 
-    if (isSpecialTheme(next.theme) && themeLightingSyncRef.current) {
+    const notes: string[] = [];
+    const matchedCustom = findCustomTheme(latest.theme, latest.custom_themes);
+    const customDash = matchedCustom?.home_layout;
+
+    // 1. Auto-match Home Dashboard for Exclusive Signature Themes & Custom Themes with a paired layout
+    if (isSpecialTheme(latest.theme) && themeDashboardSyncRef.current) {
+      const dashDef = SPECIAL_THEME_DASHBOARD[latest.theme];
+      if (!prevLayoutBeforeThemeSyncRef.current) {
+        prevLayoutBeforeThemeSyncRef.current = prevLayout;
+      }
+      if (normalizeHomeLayout(latest.home_layout) !== dashDef.layout) {
+        latest = await api.setHomeLayout(dashDef.layout);
+        setConfig(latest);
+      }
+      notes.push(`matched ${dashDef.title} dashboard`);
+    } else if (isValidHomeLayout(customDash)) {
+      if (!prevLayoutBeforeThemeSyncRef.current) {
+        prevLayoutBeforeThemeSyncRef.current = prevLayout;
+      }
+      if (normalizeHomeLayout(latest.home_layout) !== customDash) {
+        latest = await api.setHomeLayout(customDash);
+        setConfig(latest);
+      }
+      notes.push(`matched ${DASHBOARD_LABELS[customDash]} dashboard`);
+    } else if (prevLayoutBeforeThemeSyncRef.current) {
+      const restoreTarget = prevLayoutBeforeThemeSyncRef.current;
+      prevLayoutBeforeThemeSyncRef.current = null;
+      if (normalizeHomeLayout(latest.home_layout) !== restoreTarget) {
+        latest = await api.setHomeLayout(restoreTarget);
+        setConfig(latest);
+      }
+    }
+
+    // 2. Exclusive Theme Signature Keyboard RGB Sync
+    if (isSpecialTheme(latest.theme) && themeLightingSyncRef.current) {
       if (!prevAuraBeforeThemeSyncRef.current && prevAura) {
         prevAuraBeforeThemeSyncRef.current = { ...prevAura };
       }
-      const spec = SPECIAL_THEME_LIGHTING[next.theme];
-      await applySpecialThemeLight(next.theme, next);
-      setThemeStudioMsg(`${spec.themeName} applied · synced exclusive ${spec.effectName} keyboard RGB.`);
-    } else if (!isSpecialTheme(next.theme) && prevAuraBeforeThemeSyncRef.current) {
+      const spec = SPECIAL_THEME_LIGHTING[latest.theme];
+      latest = await applySpecialThemeLight(latest.theme, latest);
+      notes.push(`synced ${spec.effectName} RGB`);
+    } else if (!isSpecialTheme(latest.theme) && prevAuraBeforeThemeSyncRef.current) {
       const restored = await api.setAura(prevAuraBeforeThemeSyncRef.current);
+      latest = restored;
       setConfig(restored);
       prevAuraBeforeThemeSyncRef.current = null;
+    }
+
+    if (notes.length > 0) {
+      const themeLabel = isSpecialTheme(latest.theme)
+        ? SPECIAL_THEME_LIGHTING[latest.theme].themeName
+        : matchedCustom?.name ?? latest.theme;
+      setThemeStudioMsg(`${themeLabel} applied · ${notes.join(" · ")}.`);
     }
   };
 
@@ -827,7 +895,8 @@ export function App() {
       surfaceAppearanceRef.current,
       [...(config?.custom_themes ?? []), rolled],
     );
-    setThemeStudioMsg(`Rolled "${rolled.name}" — previewing live across the app. Click Save to keep it!`);
+    const dashHint = isValidHomeLayout(rolled.home_layout) ? ` (${DASHBOARD_LABELS[rolled.home_layout]} dashboard)` : "";
+    setThemeStudioMsg(`Rolled "${rolled.name}"${dashHint} — previewing live across the app. Click Save to keep it!`);
   };
 
   const handleShuffleSavedTheme = async () => {
@@ -854,7 +923,13 @@ export function App() {
   const handleSaveRandomPreview = async () => {
     if (!randomPreviewTheme || !caps) return;
     const toSave = randomPreviewTheme;
-    const updated = await api.saveCustomTheme(toSave, true);
+    let updated = await api.saveCustomTheme(toSave, true);
+    if (isValidHomeLayout(toSave.home_layout)) {
+      if (!prevLayoutBeforeThemeSyncRef.current && configRef.current) {
+        prevLayoutBeforeThemeSyncRef.current = normalizeHomeLayout(configRef.current.home_layout);
+      }
+      updated = await api.setHomeLayout(toSave.home_layout);
+    }
     setRandomPreviewTheme(null);
     setConfig(updated);
     applyThemeToDocument(
@@ -864,7 +939,8 @@ export function App() {
       surfaceAppearanceRef.current,
       updated.custom_themes,
     );
-    setThemeStudioMsg(`Saved and applied "${toSave.name}" to Your Custom Themes!`);
+    const dashNote = isValidHomeLayout(toSave.home_layout) ? ` · matched ${DASHBOARD_LABELS[toSave.home_layout]} dashboard` : "";
+    setThemeStudioMsg(`Saved and applied "${toSave.name}"${dashNote}!`);
   };
 
   const handleDiscardRandomPreview = () => {
@@ -943,6 +1019,36 @@ export function App() {
         surfaceAppearanceRef.current,
         config.custom_themes,
       );
+    }
+  };
+
+  const handleToggleThemeDashboardSync = async () => {
+    const enabling = !themeDashboardSync;
+    saveThemeDashboardSync(enabling);
+    setThemeDashboardSync(enabling);
+    themeDashboardSyncRef.current = enabling;
+    if (!config) return;
+    if (enabling) {
+      if (isSpecialTheme(config.theme) && !randomPreviewTheme) {
+        const dashDef = SPECIAL_THEME_DASHBOARD[config.theme];
+        if (!prevLayoutBeforeThemeSyncRef.current) {
+          prevLayoutBeforeThemeSyncRef.current = normalizeHomeLayout(config.home_layout);
+        }
+        const updated = await api.setHomeLayout(dashDef.layout);
+        setConfig(updated);
+        setThemeStudioMsg(`Auto-Match Dashboard ON · switched to ${dashDef.title}.`);
+      } else {
+        setThemeStudioMsg("Auto-Match Dashboard ON — Exclusive Themes will pair with their signature dashboard.");
+      }
+    } else {
+      if (prevLayoutBeforeThemeSyncRef.current) {
+        const restored = await api.setHomeLayout(prevLayoutBeforeThemeSyncRef.current);
+        setConfig(restored);
+        prevLayoutBeforeThemeSyncRef.current = null;
+        setThemeStudioMsg("Auto-Match Dashboard OFF · restored your previous Home layout.");
+      } else {
+        setThemeStudioMsg("Auto-Match Dashboard OFF — your chosen Home layout stays locked across themes.");
+      }
     }
   };
 
@@ -1416,20 +1522,12 @@ export function App() {
             </div>
           </div>
         )}
-        {/* ==================== HOME (4 SWITCHABLE LAYOUTS: CLASSIC / FOCUS / GRIMOIRE / CYBER) ==================== */}
+        {/* ==================== HOME (5 SWITCHABLE LAYOUTS: CLASSIC / FOCUS / GRIMOIRE / CYBER / ZEN) ==================== */}
         <div key={page} className="page-enter">
         {page === "home" && (() => {
-          const rawLayout = (config.home_layout ?? "classic") as string;
-          const homeLayout: HomeLayout =
-            rawLayout === "grimoire"
-              ? "grimoire"
-              : rawLayout === "cyber"
-                ? "cyber"
-                : rawLayout === "zen"
-                  ? "zen"
-                  : rawLayout === "focus"
-                    ? "focus"
-                    : "classic";
+          const previewDash = randomPreviewTheme?.home_layout;
+          const rawLayout = (isValidHomeLayout(previewDash) ? previewDash : config.home_layout ?? "classic") as string;
+          const homeLayout: HomeLayout = normalizeHomeLayout(rawLayout);
           const mageMood =
             config.performance_mode === "turbo" || (tel.cpu_temp_c ?? 0) >= 78
               ? "overdrive"
@@ -2935,7 +3033,10 @@ export function App() {
                           key={opt.id}
                           type="button"
                           className={`layout-choice-card ${active ? "active" : ""}`}
-                          onClick={async () => setConfig(await api.setHomeLayout(opt.id))}
+                          onClick={async () => {
+                            prevLayoutBeforeThemeSyncRef.current = null;
+                            setConfig(await api.setHomeLayout(opt.id));
+                          }}
                         >
                           <div className="layout-wireframe">
                             {opt.id === "classic" && (
@@ -3162,31 +3263,56 @@ export function App() {
                         Dark-crafted worlds · custom art, startup intro, sound &amp; exclusive keyboard effect
                       </span>
                     </div>
-                    <div
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 8,
-                        padding: "4px 10px",
-                        borderRadius: 999,
-                        background: "var(--bg-sunken)",
-                        border: "1px solid var(--border-subtle)",
-                      }}
-                      title="Automatically switch keyboard lighting to each Exclusive Theme's signature effect when applied"
-                    >
-                      <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)" }}>
-                        Auto-Sync Theme Lighting
-                      </span>
-                      <button
-                        type="button"
-                        className={`toggle ${themeLightingSync ? "on" : ""}`}
-                        onClick={() => void handleToggleThemeLightingSync()}
-                      />
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <div
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 8,
+                          padding: "4px 10px",
+                          borderRadius: 999,
+                          background: "var(--bg-sunken)",
+                          border: "1px solid var(--border-subtle)",
+                        }}
+                        title="Automatically switch the Home Dashboard to each Exclusive Theme's matching signature layout"
+                      >
+                        <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)" }}>
+                          Auto-Match Dashboard
+                        </span>
+                        <button
+                          type="button"
+                          className={`toggle ${themeDashboardSync ? "on" : ""}`}
+                          onClick={() => void handleToggleThemeDashboardSync()}
+                        />
+                      </div>
+                      <div
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 8,
+                          padding: "4px 10px",
+                          borderRadius: 999,
+                          background: "var(--bg-sunken)",
+                          border: "1px solid var(--border-subtle)",
+                        }}
+                        title="Automatically switch keyboard lighting to each Exclusive Theme's signature effect when applied"
+                      >
+                        <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)" }}>
+                          Auto-Sync Theme Lighting
+                        </span>
+                        <button
+                          type="button"
+                          className={`toggle ${themeLightingSync ? "on" : ""}`}
+                          onClick={() => void handleToggleThemeLightingSync()}
+                        />
+                      </div>
                     </div>
                   </div>
 
                   <div className="exclusive-themes-grid-5">
-                    {exclusiveCards.map((t) => (
+                    {exclusiveCards.map((t) => {
+                      const dashDef = SPECIAL_THEME_DASHBOARD[t.id];
+                      return (
                       <button
                         key={t.id}
                         type="button"
@@ -3234,6 +3360,25 @@ export function App() {
                           >
                             {t.badge}
                           </span>
+                          <span
+                            style={{
+                              position: "absolute",
+                              top: 6,
+                              right: 7,
+                              zIndex: 2,
+                              fontSize: 8,
+                              fontWeight: 700,
+                              letterSpacing: "0.04em",
+                              padding: "2px 6px",
+                              borderRadius: 999,
+                              background: "rgba(4, 7, 14, 0.74)",
+                              border: "1px solid rgba(255, 255, 255, 0.16)",
+                              color: "rgba(255, 255, 255, 0.88)",
+                            }}
+                            title={`Paired Signature Dashboard: ${dashDef.title}`}
+                          >
+                            {dashDef.shortTag}
+                          </span>
                           <div className="theme-dots" style={{ zIndex: 2 }}>
                             <span className="theme-dot" style={{ background: t.accent }} />
                             <span className="theme-dot" style={{ background: t.secondary }} />
@@ -3245,11 +3390,15 @@ export function App() {
                         <div style={{ fontSize: 13, fontWeight: 800 }}>{t.name}</div>
                         <div style={{ fontSize: 10.5, color: "var(--text-muted)", marginTop: 1 }}>{t.subtitle}</div>
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
 
-                  {/* ACTIVE EXCLUSIVE THEME CONTROLS: REPLAY INTRO + SINGLE EXCLUSIVE LIGHTING + THEME-ONLY OPTIONS */}
-                  {activeSpecialId && activeSpecialLight && (
+                  {/* ACTIVE EXCLUSIVE THEME CONTROLS: REPLAY INTRO + MATCHED DASHBOARD + SINGLE EXCLUSIVE LIGHTING */}
+                  {activeSpecialId && activeSpecialLight && (() => {
+                    const activeDash = SPECIAL_THEME_DASHBOARD[activeSpecialId];
+                    const dashMatched = normalizeHomeLayout(config.home_layout) === activeDash.layout;
+                    return (
                     <div
                       style={{
                         marginTop: 12,
@@ -3269,10 +3418,28 @@ export function App() {
                             {activeSpecialLight.themeName} · Exclusive Suite
                           </span>
                           <span className="status-pill" style={{ fontSize: 10 }}>
+                            ✦ {activeDash.title}
+                          </span>
+                          <span className="status-pill" style={{ fontSize: 10 }}>
                             ✦ {activeSpecialLight.effectName} RGB
                           </span>
                         </div>
                         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                          {!dashMatched && (
+                            <button
+                              type="button"
+                              className="seg-btn"
+                              style={{ padding: "4px 10px", fontSize: 11 }}
+                              onClick={async () => {
+                                const nextCfg = await api.setHomeLayout(activeDash.layout);
+                                setConfig(nextCfg);
+                                setThemeStudioMsg(`Applied ${activeDash.title} dashboard for ${activeSpecialLight.themeName}.`);
+                              }}
+                            >
+                              <LayoutGrid size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                              Apply {activeDash.shortTag}
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="seg-btn"
@@ -3378,7 +3545,8 @@ export function App() {
                         </div>
                       )}
                     </div>
-                  )}
+                    );
+                  })()}
 
                   <div
                     className="setting-row"
@@ -3468,8 +3636,13 @@ export function App() {
                         onClick={async () => {
                           setThemeStudioMsg(null);
                           try {
-                            const updated = await api.importCustomTheme();
-                            if (updated) {
+                            const imported = await api.importCustomTheme();
+                            if (imported) {
+                              let updated = imported;
+                              const importedCt = findCustomTheme(updated.theme, updated.custom_themes);
+                              if (isValidHomeLayout(importedCt?.home_layout)) {
+                                updated = await api.setHomeLayout(importedCt.home_layout);
+                              }
                               setRandomPreviewTheme(null);
                               setConfig(updated);
                               applyThemeToDocument(
@@ -3479,7 +3652,10 @@ export function App() {
                                 surfaceAppearanceRef.current,
                                 updated.custom_themes,
                               );
-                              setThemeStudioMsg("Imported and applied custom theme.");
+                              const dashNote = isValidHomeLayout(importedCt?.home_layout)
+                                ? ` · matched ${DASHBOARD_LABELS[importedCt.home_layout]} dashboard`
+                                : "";
+                              setThemeStudioMsg(`Imported and applied custom theme${dashNote}.`);
                             }
                           } catch (err) {
                             setThemeStudioMsg(String(err));
@@ -3611,6 +3787,7 @@ export function App() {
                               <div style={{ fontSize: 13.5, fontWeight: 700 }}>{ct.name}</div>
                               <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 1 }}>
                                 {ct.subtitle || `${ct.mode} · ${ct.card_style}`}
+                                {isValidHomeLayout(ct.home_layout) ? ` · ${DASHBOARD_LABELS[ct.home_layout]}` : ""}
                               </div>
                             </div>
 
@@ -4463,7 +4640,7 @@ export function App() {
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <span className="status-pill">
-                          Spellbook v{appUpdate?.current_version ?? "1.7.0"}
+                          Spellbook v{appUpdate?.current_version ?? APP_VERSION}
                         </span>
                         <button
                           type="button"
@@ -4692,7 +4869,13 @@ export function App() {
           onClose={() => setThemeEditor(null)}
           onSaved={async (saved) => {
             setRandomPreviewTheme(null);
-            const updated = await api.saveCustomTheme(saved, true);
+            let updated = await api.saveCustomTheme(saved, true);
+            if (isValidHomeLayout(saved.home_layout)) {
+              if (!prevLayoutBeforeThemeSyncRef.current && configRef.current) {
+                prevLayoutBeforeThemeSyncRef.current = normalizeHomeLayout(configRef.current.home_layout);
+              }
+              updated = await api.setHomeLayout(saved.home_layout);
+            }
             setConfig(updated);
             applyThemeToDocument(
               updated.theme,
@@ -4702,7 +4885,10 @@ export function App() {
               updated.custom_themes,
             );
             setThemeEditor(null);
-            setThemeStudioMsg(`Saved and applied "${saved.name}".`);
+            const dashNote = isValidHomeLayout(saved.home_layout)
+              ? ` · matched ${DASHBOARD_LABELS[saved.home_layout]} dashboard`
+              : "";
+            setThemeStudioMsg(`Saved and applied "${saved.name}"${dashNote}.`);
           }}
           onPreviewVideo={(themeId) => {
             setIntroPreviewTheme(themeId);

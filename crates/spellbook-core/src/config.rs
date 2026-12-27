@@ -133,6 +133,8 @@ pub struct CustomTheme {
     /// Optional raw CSS overrides for power users
     pub custom_css: String,
     pub tagline: String,
+    /// Optional matched Home Dashboard layout (`""` = inherit global, or `"classic"|"focus"|"grimoire"|"cyber"|"zen"`)
+    pub home_layout: String,
 }
 
 impl Default for CustomTheme {
@@ -203,6 +205,7 @@ impl Default for CustomTheme {
             label_cooling: String::new(),
             custom_css: String::new(),
             tagline: String::new(),
+            home_layout: String::new(),
         }
     }
 }

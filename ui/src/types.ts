@@ -111,6 +111,7 @@ export interface CustomTheme {
   label_cooling?: string;
   custom_css?: string;
   tagline: string;
+  home_layout?: HomeLayout | "";
 }
 
 export type ScreenCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";

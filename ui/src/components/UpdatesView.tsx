@@ -14,7 +14,7 @@ import {
   Search,
   Sparkles,
 } from "lucide-react";
-import { api } from "../api";
+import { APP_VERSION, api } from "../api";
 import type {
   AppUpdateInfo,
   AsusUpdateItem,
@@ -290,7 +290,7 @@ export function UpdatesView({
                     ? appUpdate.update_available
                       ? `v${appUpdate.current_version} → v${appUpdate.latest_version} Available`
                       : `v${appUpdate.current_version} · Up to Date`
-                    : "v1.2.2"}
+                    : `v${APP_VERSION}`}
                 </span>
               </div>
               <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
@@ -314,16 +314,18 @@ export function UpdatesView({
                 {notesOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
               </button>
             )}
-            {appUpdate?.release_url && (
-              <button
-                type="button"
-                className="seg-btn"
-                style={{ padding: "5px 10px", fontSize: 11.5, display: "inline-flex", alignItems: "center", gap: 5 }}
-                onClick={() => void api.openReleasePage(appUpdate.release_url)}
-              >
-                <ExternalLink size={11} /> GitHub
-              </button>
-            )}
+            <button
+              type="button"
+              className="seg-btn"
+              style={{ padding: "5px 10px", fontSize: 11.5, display: "inline-flex", alignItems: "center", gap: 5 }}
+              onClick={() =>
+                void api.openReleasePage(
+                  appUpdate?.release_url ?? "https://github.com/harsh121e3/spellbook/releases/latest",
+                )
+              }
+            >
+              <ExternalLink size={11} /> GitHub
+            </button>
             <button
               type="button"
               className="seg-btn"

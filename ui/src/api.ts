@@ -34,6 +34,8 @@ import type {
   VisualMode,
 } from "./types";
 
+export const APP_VERSION = "1.8.0";
+
 export const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 const defaultCurve = (pairs: [number, number][]): FanCurve => ({
@@ -710,13 +712,13 @@ export const api = {
   async checkAppUpdate(): Promise<AppUpdateInfo> {
     if (!isTauri()) {
       return {
-        current_version: "1.7.0",
-        latest_version: "1.7.0",
+        current_version: APP_VERSION,
+        latest_version: APP_VERSION,
         update_available: false,
-        release_name: "Spellbook v1.7.0",
-        release_notes: "## Spellbook v1.7.0 — 5th Zen Minimal Dashboard, Refined Rework of All 4 Dashboards & Aggressive Open/Tray RAM Optimization",
-        release_url: "https://github.com/harsh121e3/spellbook/releases/tag/v1.7.0",
-        asset_name: "Spellbook-v1.7.0-win64.exe",
+        release_name: `Spellbook v${APP_VERSION}`,
+        release_notes: "## Spellbook v1.7.1 — Rate-Limit-Free GitHub Self-Updater Fix (No More 403) + Accurate Version Badge",
+        release_url: `https://github.com/harsh121e3/spellbook/releases/tag/v${APP_VERSION}`,
+        asset_name: `Spellbook-v${APP_VERSION}-win64.exe`,
         download_url: null,
         asset_size_bytes: 12_350_000,
         published_at: "2026-12-27",

@@ -11,6 +11,7 @@ import type {
   CustomFontStyle,
   CustomParticleKind,
   CustomTheme,
+  HomeLayout,
   MageBackFx,
   MageExpression,
   MageFaceMark,
@@ -123,7 +124,61 @@ export const SPECIAL_THEME_LIGHTING: Record<SpecialThemeId, SpecialThemeLightDef
   },
 };
 
+export interface SpecialThemeDashboardDef {
+  layout: HomeLayout;
+  title: string;
+  shortTag: string;
+}
+
+export const SPECIAL_THEME_DASHBOARD: Record<SpecialThemeId, SpecialThemeDashboardDef> = {
+  "alabaster-wyrm": {
+    layout: "classic",
+    title: "Glacial Dragon Altar",
+    shortTag: "Dragon Altar",
+  },
+  arcane: {
+    layout: "grimoire",
+    title: "Living Enchanted Tome",
+    shortTag: "Living Tome",
+  },
+  "crimson-nocturne": {
+    layout: "grimoire",
+    title: "Gothic Blood Grimoire",
+    shortTag: "Blood Tome",
+  },
+  "abyssal-deep": {
+    layout: "zen",
+    title: "Bathysphere Observatory",
+    shortTag: "Abyssal Zen",
+  },
+  "neon-ronin": {
+    layout: "cyber",
+    title: "Cyber-Tokyo Ronin HUD",
+    shortTag: "Ronin HUD",
+  },
+};
+
 const THEME_LIGHTING_SYNC_KEY = "spellbook_theme_lighting_sync_v1";
+const THEME_DASHBOARD_SYNC_KEY = "spellbook_theme_dashboard_sync_v1";
+
+export function loadThemeDashboardSync(): boolean {
+  try {
+    const raw = window.localStorage.getItem(THEME_DASHBOARD_SYNC_KEY);
+    if (raw === "0" || raw === "false") return false;
+    if (raw === "1" || raw === "true") return true;
+  } catch {
+    // ignore
+  }
+  return true;
+}
+
+export function saveThemeDashboardSync(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(THEME_DASHBOARD_SYNC_KEY, enabled ? "1" : "0");
+  } catch {
+    // ignore
+  }
+}
 
 export function loadThemeLightingSync(): boolean {
   try {
@@ -918,6 +973,7 @@ export function createEmptyCustomTheme(index = 1): CustomTheme {
     label_cooling: "",
     custom_css: "",
     tagline: "",
+    home_layout: "",
   };
 }
 
@@ -1080,12 +1136,22 @@ export function generateRandomCustomTheme(existingId?: string): CustomTheme {
   const styleLabel = cardStyle[0].toUpperCase() + cardStyle.slice(1);
   const particleLabel = particles === "none" ? "Clean" : particles[0].toUpperCase() + particles.slice(1);
 
+  const matchedLayout: HomeLayout =
+    isSharp || fontStyle === "cyber" || fontStyle === "mono"
+      ? "cyber"
+      : fontStyle === "serif" || fontStyle === "velvet"
+        ? "grimoire"
+        : isGlass || cardStyle === "minimal"
+          ? pick<HomeLayout>(["zen", "focus"])
+          : pick<HomeLayout>(["classic", "focus", "grimoire", "zen"]);
+
   return {
     ...createEmptyCustomTheme(),
     id: existingId ?? `custom-rand-${Date.now()}-${Math.floor(Math.random() * 999)}`,
     name,
     subtitle: `${isLight ? "Light" : "Dark"} · ${styleLabel} · ${particleLabel}`,
     mode: isLight ? "light" : "dark",
+    home_layout: matchedLayout,
     accent,
     secondary,
     bg_base: bgBase,

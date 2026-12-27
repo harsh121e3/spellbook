@@ -28,6 +28,7 @@ import type {
   CustomFontStyle,
   CustomParticleKind,
   CustomTheme,
+  HomeLayout,
   MageBackFx,
   MageExpression,
   MageFaceMark,
@@ -1105,6 +1106,38 @@ export function CustomThemeStudioModal({
               </div>
             </div>
 
+            {/* MATCHING SIGNATURE DASHBOARD LAYOUT FOR THIS CUSTOM THEME */}
+            <div style={{ padding: 10, borderRadius: 12, background: "var(--bg-sunken)", border: "1px solid var(--border-subtle)" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 7, flexWrap: "wrap" }}>
+                <span className="setting-label">Matching Home Dashboard Layout</span>
+                <span style={{ fontSize: 10.5, color: "var(--text-muted)" }}>
+                  Auto-switches Home layout whenever this custom theme is active
+                </span>
+              </div>
+              <div className="seg-group" style={{ flexWrap: "wrap" }}>
+                {(
+                  [
+                    { id: "", label: "Use Global" },
+                    { id: "classic", label: "Arcane Altar" },
+                    { id: "focus", label: "G-Helper Focus" },
+                    { id: "grimoire", label: "Fantasy Grimoire" },
+                    { id: "cyber", label: "Cyber Cockpit" },
+                    { id: "zen", label: "Zen Minimal" },
+                  ] as { id: HomeLayout | ""; label: string }[]
+                ).map((opt) => (
+                  <button
+                    key={opt.id || "global"}
+                    type="button"
+                    className={`seg-btn ${(draft.home_layout ?? "") === opt.id ? "active" : ""}`}
+                    style={{ padding: "4px 9px", fontSize: 11 }}
+                    onClick={() => setDraft((d) => ({ ...d, home_layout: opt.id }))}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div style={{ padding: "10px 12px", borderRadius: 12, background: "var(--bg-sunken)", border: "1px solid var(--border-subtle)" }}>
               {renderVideoSection()}
             </div>
@@ -1684,7 +1717,32 @@ export function CustomThemeStudioModal({
             {powerTab === "layout" && (
               <div className="grid-2" style={{ gap: 12 }}>
                 <div style={{ padding: 12, borderRadius: 12, background: "var(--bg-sunken)", border: "1px solid var(--border-subtle)", display: "grid", gap: 10 }}>
-                  <div className="setting-label">Geometry, Font & Battery Vessel</div>
+                  <div className="setting-label">Geometry, Dashboard &amp; Font</div>
+                  <div>
+                    <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 4 }}>Matched Home Dashboard</div>
+                    <div className="seg-group" style={{ flexWrap: "wrap" }}>
+                      {(
+                        [
+                          { id: "", label: "Global" },
+                          { id: "classic", label: "Altar" },
+                          { id: "focus", label: "Focus" },
+                          { id: "grimoire", label: "Grimoire" },
+                          { id: "cyber", label: "Cyber" },
+                          { id: "zen", label: "Zen" },
+                        ] as { id: HomeLayout | ""; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id || "global"}
+                          type="button"
+                          className={`seg-btn ${(draft.home_layout ?? "") === opt.id ? "active" : ""}`}
+                          style={{ padding: "4px 8px", fontSize: 10.5 }}
+                          onClick={() => setDraft((d) => ({ ...d, home_layout: opt.id }))}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <div>
                     <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 4 }}>Card Style Preset</div>
                     <div className="seg-group" style={{ flexWrap: "wrap" }}>

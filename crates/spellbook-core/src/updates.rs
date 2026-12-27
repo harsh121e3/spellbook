@@ -885,7 +885,150 @@ pub fn is_trusted_spellbook_release_url(url: &str) -> bool {
         && trimmed.to_ascii_lowercase().ends_with(".exe")
 }
 
-/// Queries GitHub Releases (`releases/latest`) for newer Spellbook builds.
+fn parse_tag_from_redirect_headers(headers: &str) -> Option<String> {
+    for line in headers.lines() {
+        let lower = line.trim().to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix("location:") {
+            let orig_val = line.split_once(':').map(|(_, v)| v.trim()).unwrap_or(rest.trim());
+            if let Some((_, tag)) = orig_val.rsplit_once("/releases/tag/") {
+                let clean = tag.split(['?', '#', '/']).next().unwrap_or("").trim();
+                if !clean.is_empty() {
+                    return Some(clean.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn parse_content_length_from_headers(headers: &str) -> Option<u64> {
+    let mut last_ok_len: Option<u64> = None;
+    let mut in_200 = false;
+    for line in headers.lines() {
+        let trimmed = line.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("http/") {
+            in_200 = lower.contains(" 200");
+        } else if in_200 && lower.starts_with("content-length:") {
+            if let Some((_, val)) = trimmed.split_once(':') {
+                if let Ok(n) = val.trim().parse::<u64>() {
+                    if n > 0 {
+                        last_ok_len = Some(n);
+                    }
+                }
+            }
+        }
+    }
+    last_ok_len
+}
+
+/// Rate-limit-free fallback via `github.com/<repo>/releases/latest` (never hits `api.github.com` 403!).
+fn check_spellbook_app_update_web_fallback(current_version: &str) -> Result<AppUpdateInfo, String> {
+    let web_latest = format!("https://github.com/{SPELLBOOK_REPO_SLUG}/releases/latest");
+    let mut tag_raw: Option<String> = None;
+
+    // 1. Try `Accept: application/json` on github.com/releases/latest (fast, zero API rate limit)
+    if let Ok(out) = Command::new("curl.exe")
+        .args([
+            "-fsSL",
+            "--max-time",
+            "15",
+            "-H",
+            "Accept: application/json",
+            "-A",
+            &format!("Spellbook/{current_version}"),
+            &web_latest,
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    {
+        if out.status.success() {
+            if let Ok(json) = serde_json::from_slice::<Value>(&out.stdout) {
+                if let Some(t) = json.get("tag_name").and_then(|v| v.as_str()) {
+                    let t = t.trim();
+                    if !t.is_empty() {
+                        tag_raw = Some(t.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Fallback: read HTTP 302 Location header from github.com/releases/latest
+    if tag_raw.is_none() {
+        let head_out = Command::new("curl.exe")
+            .args([
+                "-sSI",
+                "--max-time",
+                "15",
+                "-A",
+                &format!("Spellbook/{current_version}"),
+                &web_latest,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("Failed to run curl.exe: {e}"))?;
+        let hdrs = String::from_utf8_lossy(&head_out.stdout);
+        tag_raw = parse_tag_from_redirect_headers(&hdrs);
+    }
+
+    let tag_raw = tag_raw
+        .ok_or_else(|| "Could not resolve latest Spellbook release tag from GitHub.".to_string())?;
+    let latest_version = tag_raw.trim_start_matches(['v', 'V']).to_string();
+    let cur_clean = current_version.trim().trim_start_matches(['v', 'V']).to_string();
+    let update_available = compare_versions(&cur_clean, &latest_version) == Ordering::Less;
+
+    let expected_asset = format!("Spellbook-{tag_raw}-win64.exe");
+    let expected_url =
+        format!("https://github.com/{SPELLBOOK_REPO_SLUG}/releases/download/{tag_raw}/{expected_asset}");
+
+    // Verify the official release .exe asset exists & fetch its byte size
+    let mut asset_name: Option<String> = None;
+    let mut download_url: Option<String> = None;
+    let mut asset_size_bytes: Option<u64> = None;
+    if is_trusted_spellbook_release_url(&expected_url) {
+        if let Ok(head) = Command::new("curl.exe")
+            .args([
+                "-sSIL",
+                "--max-time",
+                "15",
+                "-A",
+                &format!("Spellbook/{current_version}"),
+                &expected_url,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            let hdrs = String::from_utf8_lossy(&head.stdout);
+            if let Some(bytes) = parse_content_length_from_headers(&hdrs) {
+                if bytes >= 5_000_000 {
+                    asset_name = Some(expected_asset);
+                    download_url = Some(expected_url);
+                    asset_size_bytes = Some(bytes);
+                }
+            }
+        }
+    }
+
+    Ok(AppUpdateInfo {
+        current_version: cur_clean,
+        latest_version: latest_version.clone(),
+        update_available,
+        release_name: format!("Spellbook {tag_raw}"),
+        release_notes: format!(
+            "## Spellbook {tag_raw}\n- Official GitHub Release verified via rate-limit-free channel.\n- Click **GitHub** to read the full changelog or click **Install Update** to update automatically."
+        ),
+        release_url: format!("https://github.com/{SPELLBOOK_REPO_SLUG}/releases/tag/{tag_raw}"),
+        asset_name,
+        download_url,
+        asset_size_bytes,
+        published_at: String::new(),
+    })
+}
+
+/// Queries GitHub Releases (`releases/latest`) for newer Spellbook builds, automatically falling
+/// back to the rate-limit-free `github.com/releases/latest` web endpoint whenever `api.github.com`
+/// returns HTTP 403 (unauthenticated IP rate limit).
 pub fn check_spellbook_app_update(current_version: &str) -> Result<AppUpdateInfo, String> {
     let api_url = format!("https://api.github.com/repos/{SPELLBOOK_REPO_SLUG}/releases/latest");
     let out = Command::new("curl.exe")
@@ -900,87 +1043,103 @@ pub fn check_spellbook_app_update(current_version: &str) -> Result<AppUpdateInfo
             &api_url,
         ])
         .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| format!("Failed to run curl.exe: {e}"))?;
+        .output();
 
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("GitHub update check failed: {}", stderr.trim()));
-    }
+    let api_err = match out {
+        Ok(o) if o.status.success() => {
+            let body = String::from_utf8_lossy(&o.stdout);
+            match serde_json::from_str::<Value>(&body) {
+                Ok(json) => {
+                    let tag_raw = json
+                        .get("tag_name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim();
+                    if !tag_raw.is_empty() {
+                        let latest_version = tag_raw.trim_start_matches(['v', 'V']).to_string();
+                        let cur_clean = current_version.trim().trim_start_matches(['v', 'V']).to_string();
+                        let update_available =
+                            compare_versions(&cur_clean, &latest_version) == Ordering::Less;
 
-    let body = String::from_utf8_lossy(&out.stdout);
-    let json: Value =
-        serde_json::from_str(&body).map_err(|e| format!("Invalid GitHub release JSON: {e}"))?;
+                        let release_name = json
+                            .get("name")
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or(tag_raw)
+                            .to_string();
+                        let release_notes = json
+                            .get("body")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .trim()
+                            .to_string();
+                        let release_url = json
+                            .get("html_url")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.to_string())
+                            .unwrap_or_else(|| {
+                                format!("https://github.com/{SPELLBOOK_REPO_SLUG}/releases/tag/{tag_raw}")
+                            });
+                        let published_at = json
+                            .get("published_at")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .chars()
+                            .take(10)
+                            .collect();
 
-    let tag_raw = json
-        .get("tag_name")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim();
-    if tag_raw.is_empty() {
-        return Err("GitHub release did not contain a tag_name.".to_string());
-    }
-    let latest_version = tag_raw.trim_start_matches(['v', 'V']).to_string();
-    let cur_clean = current_version.trim().trim_start_matches(['v', 'V']).to_string();
-    let update_available = compare_versions(&cur_clean, &latest_version) == Ordering::Less;
+                        let mut asset_name: Option<String> = None;
+                        let mut download_url: Option<String> = None;
+                        let mut asset_size_bytes: Option<u64> = None;
 
-    let release_name = json
-        .get("name")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or(tag_raw)
-        .to_string();
-    let release_notes = json
-        .get("body")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    let release_url = json
-        .get("html_url")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| format!("https://github.com/{SPELLBOOK_REPO_SLUG}/releases/tag/{tag_raw}"));
-    let published_at = json
-        .get("published_at")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .chars()
-        .take(10)
-        .collect();
+                        if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
+                            for a in assets {
+                                let name = a.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                                let url = a
+                                    .get("browser_download_url")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("");
+                                if name.to_ascii_lowercase().ends_with(".exe")
+                                    && is_trusted_spellbook_release_url(url)
+                                {
+                                    asset_name = Some(name.to_string());
+                                    download_url = Some(url.to_string());
+                                    asset_size_bytes = a.get("size").and_then(|v| v.as_u64());
+                                    break;
+                                }
+                            }
+                        }
 
-    let mut asset_name: Option<String> = None;
-    let mut download_url: Option<String> = None;
-    let mut asset_size_bytes: Option<u64> = None;
-
-    if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
-        for a in assets {
-            let name = a.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let url = a
-                .get("browser_download_url")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            if name.to_ascii_lowercase().ends_with(".exe") && is_trusted_spellbook_release_url(url) {
-                asset_name = Some(name.to_string());
-                download_url = Some(url.to_string());
-                asset_size_bytes = a.get("size").and_then(|v| v.as_u64());
-                break;
+                        return Ok(AppUpdateInfo {
+                            current_version: cur_clean,
+                            latest_version,
+                            update_available,
+                            release_name,
+                            release_notes,
+                            release_url,
+                            asset_name,
+                            download_url,
+                            asset_size_bytes,
+                            published_at,
+                        });
+                    }
+                    "GitHub release did not contain a tag_name.".to_string()
+                }
+                Err(e) => format!("Invalid GitHub release JSON: {e}"),
             }
         }
-    }
+        Ok(o) => format!(
+            "GitHub API update check failed: {}",
+            String::from_utf8_lossy(&o.stderr).trim()
+        ),
+        Err(e) => format!("Failed to run curl.exe: {e}"),
+    };
 
-    Ok(AppUpdateInfo {
-        current_version: cur_clean,
-        latest_version,
-        update_available,
-        release_name,
-        release_notes,
-        release_url,
-        asset_name,
-        download_url,
-        asset_size_bytes,
-        published_at,
-    })
+    // Seamless zero-rate-limit fallback whenever GitHub REST API hits 403 / rate-limit!
+    crate::append_log(&format!(
+        "{api_err} — falling back to rate-limit-free github.com/releases/latest"
+    ));
+    check_spellbook_app_update_web_fallback(current_version)
 }
 
 /// Downloads a verified Spellbook release binary into `%TEMP%\Spellbook-Update`, validates its
@@ -1154,5 +1313,14 @@ mod tests {
         assert!(!is_trusted_spellbook_release_url(
             "https://github.com/harsh121e3/spellbook/releases/download/v1.1.0/notes.txt"
         ));
+    }
+
+    #[test]
+    fn parses_github_web_fallback_headers_cleanly() {
+        let redir = "HTTP/1.1 302 Found\r\nLocation: https://github.com/harsh121e3/spellbook/releases/tag/v1.7.0\r\n";
+        assert_eq!(parse_tag_from_redirect_headers(redir).as_deref(), Some("v1.7.0"));
+
+        let asset_hdrs = "HTTP/1.1 302 Found\r\nContent-Length: 0\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 12809728\r\n";
+        assert_eq!(parse_content_length_from_headers(asset_hdrs), Some(12_809_728));
     }
 }

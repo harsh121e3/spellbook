@@ -5723,8 +5723,6 @@ html[data-theme="alabaster-wyrm"] .dock-card,
 html[data-theme="alabaster-wyrm"] .vital-card,
 html[data-theme="alabaster-wyrm"] .hw-device-tile,
 html[data-theme="alabaster-wyrm"] .footer-pill {
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
   border-color: rgba(232, 244, 255, 0.22);
   box-shadow:
     inset 0 1px 0 rgba(232, 244, 255, 0.36),
@@ -6189,13 +6187,11 @@ html[data-theme="alabaster-wyrm"][data-surface="light"] .dock-btn.active {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 14px rgba(14, 116, 144, 0.16);
 }
 
-/* ABYSSAL DEEP: Translucent underwater refraction cards */
+/* ABYSSAL DEEP: Translucent underwater refraction cards (zero heavy blur pass for lean RAM) */
 html[data-theme="abyssal-deep"] .topbar,
 html[data-theme="abyssal-deep"] .card,
 html[data-theme="abyssal-deep"] .dock-card,
 html[data-theme="abyssal-deep"] .vital-card {
-  backdrop-filter: blur(20px) saturate(155%);
-  -webkit-backdrop-filter: blur(20px) saturate(155%);
   box-shadow:
     inset 0 1px 0 rgba(56, 232, 255, 0.26),
     0 10px 28px rgba(2, 10, 20, 0.45);
@@ -6213,8 +6209,6 @@ html[data-theme="abyssal-deep"][data-surface="light"] .vital-card {
 html[data-theme="crimson-nocturne"] .card,
 html[data-theme="crimson-nocturne"] .dock-card,
 html[data-theme="crimson-nocturne"] .vital-card {
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
   box-shadow:
     inset 0 1px 0 rgba(244, 63, 94, 0.28),
     inset 0 -1px 0 rgba(234, 179, 8, 0.16),
@@ -6233,8 +6227,6 @@ html[data-theme="crimson-nocturne"][data-surface="light"] .vital-card {
 html[data-theme="neon-ronin"] .card,
 html[data-theme="neon-ronin"] .dock-card,
 html[data-theme="neon-ronin"] .vital-card {
-  backdrop-filter: blur(16px) saturate(160%);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
   box-shadow:
     inset 0 1px 0 rgba(0, 240, 255, 0.28),
     inset 0 -1px 0 rgba(255, 42, 133, 0.18),
@@ -6638,4 +6630,141 @@ html[data-theme="neon-ronin"] .dock-btn.active {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 16%, var(--bg-card));
   box-shadow: var(--accent-glow);
+}
+
+/* ==================== v1.8.0 PER-THEME SIGNATURE DASHBOARD FLOURISHES ==================== */
+
+/* 1. ALABASTER WYRM → GLACIAL DRAGON ALTAR (Classic Altar) */
+html[data-theme="alabaster-wyrm"] .altar-hero-aura {
+  background:
+    radial-gradient(ellipse 68% 62% at 50% 48%, rgba(122, 215, 240, 0.24) 0%, rgba(232, 244, 255, 0.08) 46%, transparent 74%),
+    radial-gradient(circle at 50% 50%, rgba(212, 175, 55, 0.14) 0%, transparent 56%);
+}
+
+html[data-theme="alabaster-wyrm"] .dock-card {
+  background: linear-gradient(180deg, rgba(232, 244, 255, 0.06) 0%, rgba(12, 22, 34, 0.88) 44%, rgba(10, 18, 28, 0.94) 100%);
+  border-top: 1px solid rgba(232, 244, 255, 0.36);
+  border-bottom: 1px solid rgba(212, 175, 55, 0.28);
+}
+
+html[data-theme="alabaster-wyrm"] .dock-head-val {
+  color: var(--wyrm-gold, #D4AF37);
+  text-shadow: 0 0 12px rgba(212, 175, 55, 0.4);
+}
+
+/* 2. ARCANE → LIVING ENCHANTED TOME (Fantasy Grimoire) */
+html[data-theme="arcane"] .grimoire-folio {
+  border-color: rgba(200, 164, 255, 0.3);
+  box-shadow:
+    inset 0 1px 0 rgba(52, 211, 153, 0.26),
+    inset 0 0 28px rgba(124, 58, 237, 0.14),
+    0 12px 30px rgba(7, 4, 16, 0.56);
+}
+
+html[data-theme="arcane"] .grimoire-rank-pill {
+  background: linear-gradient(135deg, rgba(52, 211, 153, 0.18), rgba(168, 85, 247, 0.22));
+  border-color: rgba(52, 211, 153, 0.48);
+  color: #B7F7DC;
+}
+
+html[data-theme="arcane"] .grimoire-mage-core {
+  box-shadow:
+    0 0 26px rgba(168, 85, 247, 0.34),
+    0 0 42px rgba(52, 211, 153, 0.18);
+}
+
+/* 3. CRIMSON NOCTURNE → GOTHIC BLOOD GRIMOIRE (Fantasy Grimoire) */
+html[data-theme="crimson-nocturne"] .grimoire-folio {
+  background:
+    radial-gradient(ellipse 85% 42% at 50% 0%, rgba(244, 63, 94, 0.14) 0%, transparent 72%),
+    linear-gradient(180deg, rgba(28, 6, 15, 0.94) 0%, rgba(14, 3, 8, 0.97) 100%);
+  border-color: rgba(244, 63, 94, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(244, 63, 94, 0.34),
+    inset 0 -1px 0 rgba(234, 179, 8, 0.24),
+    0 14px 34px rgba(8, 1, 4, 0.68);
+}
+
+html[data-theme="crimson-nocturne"] .grimoire-rank-pill {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.22), rgba(234, 179, 8, 0.14));
+  border-color: rgba(244, 63, 94, 0.52);
+  color: #FFD7DF;
+}
+
+html[data-theme="crimson-nocturne"] .grimoire-mage-core {
+  box-shadow:
+    0 0 28px rgba(244, 63, 94, 0.38),
+    0 0 48px rgba(136, 19, 55, 0.3);
+}
+
+html[data-theme="crimson-nocturne"] .grimoire-bar-fill.primary {
+  background: linear-gradient(90deg, #881337 0%, #F43F5E 68%, #FBBF24 100%);
+}
+
+/* 4. ABYSSAL DEEP → BATHYSPHERE OBSERVATORY (Zen Minimal) */
+html[data-theme="abyssal-deep"] .zen-hero-canvas {
+  background:
+    radial-gradient(ellipse 72% 85% at 18% 50%, rgba(56, 232, 255, 0.14) 0%, transparent 64%),
+    linear-gradient(180deg, rgba(6, 24, 42, 0.92) 0%, rgba(3, 15, 28, 0.96) 100%);
+  border-color: rgba(56, 232, 255, 0.3);
+  box-shadow:
+    inset 0 1px 0 rgba(56, 232, 255, 0.32),
+    0 12px 32px rgba(1, 9, 18, 0.58);
+}
+
+html[data-theme="abyssal-deep"] .zen-emblem-disc {
+  border: 1.5px solid rgba(56, 232, 255, 0.58);
+  box-shadow:
+    0 0 0 5px rgba(56, 232, 255, 0.1),
+    0 0 22px rgba(56, 232, 255, 0.34);
+}
+
+html[data-theme="abyssal-deep"] .zen-metric-value {
+  text-shadow: 0 0 18px rgba(56, 232, 255, 0.28);
+}
+
+html[data-theme="abyssal-deep"] .zen-command-bar,
+html[data-theme="abyssal-deep"] .zen-vitals-rail {
+  border-color: rgba(56, 232, 255, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(45, 212, 191, 0.26),
+    0 10px 26px rgba(1, 9, 18, 0.48);
+}
+
+/* 5. NEON RONIN → CYBER-TOKYO RONIN HUD (Cyber Cockpit) */
+html[data-theme="neon-ronin"] .cyber-panel {
+  border-color: rgba(0, 240, 255, 0.3);
+  box-shadow:
+    inset 0 1px 0 rgba(0, 240, 255, 0.36),
+    inset 0 -1px 0 rgba(255, 42, 133, 0.22),
+    0 10px 28px rgba(3, 5, 16, 0.58);
+}
+
+html[data-theme="neon-ronin"] .cyber-visor-bar {
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 240, 255, 0.03) 0px,
+      rgba(0, 240, 255, 0.03) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    linear-gradient(120deg, rgba(0, 240, 255, 0.09) 0%, rgba(10, 14, 30, 0.92) 48%, rgba(255, 42, 133, 0.09) 100%);
+}
+
+html[data-theme="neon-ronin"] .cyber-holo-frame {
+  border-color: rgba(0, 240, 255, 0.55);
+  box-shadow:
+    0 0 18px rgba(0, 240, 255, 0.3),
+    inset 0 0 12px rgba(255, 42, 133, 0.18);
+}
+
+html[data-theme="neon-ronin"] .cyber-key-btn.active {
+  border-color: #00F0FF;
+  box-shadow: 0 0 14px rgba(0, 240, 255, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+html[data-theme="neon-ronin"] .cyber-key-btn.active-2 {
+  border-color: #FF2A85;
+  box-shadow: 0 0 14px rgba(255, 42, 133, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
