@@ -1449,6 +1449,7 @@ impl SpellbookBackend {
 
     pub fn set_home_layout(&self, layout: String) -> SpellbookConfig {
         let normalized = match layout.trim().to_ascii_lowercase().as_str() {
+            "exclusive" | "theme-exclusive" | "signature" => "exclusive",
             "focus" | "bento" => "focus",
             "grimoire" | "fantasy" => "grimoire",
             "cyber" | "futuristic" | "cockpit" => "cyber",

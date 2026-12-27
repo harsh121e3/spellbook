@@ -30,6 +30,7 @@ use windows::Win32::System::Wmi::{
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const DETACHED_UPDATER_FLAGS: u32 = 0x0800_0000 | 0x0000_0008 | 0x0000_0200; // CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
 const RPC_C_AUTHN_WINNT: u32 = 10;
 const RPC_C_AUTHZ_NONE: u32 = 0;
 
@@ -1142,6 +1143,124 @@ pub fn check_spellbook_app_update(current_version: &str) -> Result<AppUpdateInfo
     check_spellbook_app_update_web_fallback(current_version)
 }
 
+/// Generates the detached PowerShell swap-and-relaunch script used by `download_and_stage_app_update`.
+/// Uses rename-then-copy (far more reliable under AV/SmartScreen scanners on Windows), logs every step
+/// to `%LOCALAPPDATA%\Spellbook\updater.log`, force-stops a stubborn PID only after waiting 8s, unblocks
+/// the replaced binary, mirrors to `%LOCALAPPDATA%\Programs\Spellbook\Spellbook.exe` if installed there,
+/// and relaunches Spellbook cleanly.
+fn build_windows_update_helper_script(
+    pid: u32,
+    staged_exe: &Path,
+    current_exe: &Path,
+    installed_copy: Option<&Path>,
+    log_path: &Path,
+) -> String {
+    let escape_ps = |p: &Path| p.to_string_lossy().replace('\'', "''");
+    let mirror_str = installed_copy
+        .filter(|p| !p.to_string_lossy().eq_ignore_ascii_case(&current_exe.to_string_lossy()))
+        .map(escape_ps)
+        .unwrap_or_default();
+    format!(
+        r#"$ErrorActionPreference = 'Stop'
+$targetPid = {pid}
+$src = '{src}'
+$dst = '{dst}'
+$mirror = '{mirror}'
+$logFile = '{log}'
+$old = "$dst.old"
+
+function Write-UpdLog([string]$msg) {{
+    try {{
+        $dir = Split-Path -Parent $logFile
+        if ($dir -and -not (Test-Path -LiteralPath $dir)) {{ New-Item -ItemType Directory -Path $dir -Force | Out-Null }}
+        $ts = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+        Add-Content -LiteralPath $logFile -Value "[$ts] $msg" -Encoding UTF8 -ErrorAction SilentlyContinue
+    }} catch {{}}
+}}
+
+Write-UpdLog "Updater started: PID=$targetPid src='$src' dst='$dst'"
+
+# 1. Wait up to 8s for Spellbook PID to exit gracefully
+for ($i = 0; $i -lt 32; $i++) {{
+    if (!(Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) {{ break }}
+    Start-Sleep -Milliseconds 250
+}}
+
+# 2. Safety fallback: force-stop if PID somehow lingered (releases exe file lock)
+if (Get-Process -Id $targetPid -ErrorAction SilentlyContinue) {{
+    Write-UpdLog "PID $targetPid still alive after 8s; forcing stop to release exe lock"
+    try {{ Stop-Process -Id $targetPid -Force -ErrorAction SilentlyContinue }} catch {{}}
+    for ($i = 0; $i -lt 20; $i++) {{
+        if (!(Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) {{ break }}
+        Start-Sleep -Milliseconds 200
+    }}
+}}
+Start-Sleep -Milliseconds 350
+
+# 3. Atomic Windows swap (rename old -> copy new -> unblock -> remove old; rollback on failure)
+$replaced = $false
+for ($try = 1; $try -le 12; $try++) {{
+    try {{
+        if (Test-Path -LiteralPath $old) {{
+            Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
+        }}
+        if (Test-Path -LiteralPath $dst) {{
+            Move-Item -LiteralPath $dst -Destination $old -Force
+        }}
+        Copy-Item -LiteralPath $src -Destination $dst -Force
+        Unblock-File -LiteralPath $dst -ErrorAction SilentlyContinue
+        $replaced = $true
+        Write-UpdLog "Replaced '$dst' cleanly on attempt $try"
+        break
+    }} catch {{
+        Write-UpdLog "Swap attempt $try failed: $($_.Exception.Message)"
+        if (-not (Test-Path -LiteralPath $dst) -and (Test-Path -LiteralPath $old)) {{
+            try {{ Move-Item -LiteralPath $old -Destination $dst -Force -ErrorAction SilentlyContinue }} catch {{}}
+        }}
+        Start-Sleep -Milliseconds 450
+    }}
+}}
+
+if (-not $replaced) {{
+    Write-UpdLog "ERROR: Could not replace '$dst'; keeping staged binary at '$src'"
+    if (-not (Test-Path -LiteralPath $dst) -and (Test-Path -LiteralPath $old)) {{
+        Move-Item -LiteralPath $old -Destination $dst -Force -ErrorAction SilentlyContinue
+    }}
+    Start-Process -FilePath $dst -WorkingDirectory (Split-Path -Parent $dst) -ErrorAction SilentlyContinue
+    exit 1
+}}
+
+# 4. Also keep installed Programs\Spellbook\Spellbook.exe synced if user launched from Downloads
+if ($mirror -and (Test-Path -LiteralPath $mirror)) {{
+    try {{
+        $mOld = "$mirror.old"
+        Remove-Item -LiteralPath $mOld -Force -ErrorAction SilentlyContinue
+        Move-Item -LiteralPath $mirror -Destination $mOld -Force
+        Copy-Item -LiteralPath $src -Destination $mirror -Force
+        Unblock-File -LiteralPath $mirror -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $mOld -Force -ErrorAction SilentlyContinue
+        Write-UpdLog "Synced installed copy at '$mirror'"
+    }} catch {{
+        Write-UpdLog "Skipped installed mirror sync: $($_.Exception.Message)"
+        if (-not (Test-Path -LiteralPath $mirror) -and (Test-Path -LiteralPath "$mirror.old")) {{
+            Move-Item -LiteralPath "$mirror.old" -Destination $mirror -Force -ErrorAction SilentlyContinue
+        }}
+    }}
+}}
+
+Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $src -Force -ErrorAction SilentlyContinue
+Write-UpdLog "Relaunching '$dst'"
+Start-Process -FilePath $dst -WorkingDirectory (Split-Path -Parent $dst)
+"#,
+        pid = pid,
+        src = escape_ps(staged_exe),
+        dst = escape_ps(current_exe),
+        mirror = mirror_str,
+        log = escape_ps(log_path),
+    )
+}
+
 /// Downloads a verified Spellbook release binary into `%TEMP%\Spellbook-Update`, validates its
 /// Windows PE (`MZ`) header, and spawns a detached swap-and-relaunch helper targeting `current_exe()`.
 pub fn download_and_stage_app_update(download_url: &str, asset_name: &str) -> Result<String, String> {
@@ -1212,41 +1331,17 @@ pub fn download_and_stage_app_update(download_url: &str, asset_name: &str) -> Re
 
     let pid = std::process::id();
     let script_path = update_dir.join("apply-spellbook-update.ps1");
-    let escape_ps = |p: &Path| p.to_string_lossy().replace('\'', "''");
-    let script = format!(
-        r#"$ErrorActionPreference = 'Stop'
-$targetPid = {pid}
-$src = '{src}'
-$dst = '{dst}'
-$bak = "$dst.bak"
-for ($i = 0; $i -lt 40; $i++) {{
-    if (!(Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) {{ break }}
-    Start-Sleep -Milliseconds 300
-}}
-Start-Sleep -Milliseconds 350
-$replaced = $false
-for ($try = 0; $try -lt 8; $try++) {{
-    try {{
-        if (Test-Path -LiteralPath $dst) {{
-            Copy-Item -LiteralPath $dst -Destination $bak -Force -ErrorAction SilentlyContinue
-        }}
-        Copy-Item -LiteralPath $src -Destination $dst -Force
-        $replaced = $true
-        break
-    }} catch {{
-        Start-Sleep -Milliseconds 500
-    }}
-}}
-if (-not $replaced -and (Test-Path -LiteralPath $bak)) {{
-    Copy-Item -LiteralPath $bak -Destination $dst -Force -ErrorAction SilentlyContinue
-}}
-Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath $src -Force -ErrorAction SilentlyContinue
-Start-Process -FilePath $dst -WorkingDirectory (Split-Path -Parent $dst)
-"#,
-        pid = pid,
-        src = escape_ps(&staged_exe),
-        dst = escape_ps(&current_exe),
+    let local_app = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| update_dir.clone());
+    let installed_copy = local_app.join("Programs").join("Spellbook").join("Spellbook.exe");
+    let log_path = local_app.join("Spellbook").join("updater.log");
+    let script = build_windows_update_helper_script(
+        pid,
+        &staged_exe,
+        &current_exe,
+        installed_copy.is_file().then_some(installed_copy.as_path()),
+        &log_path,
     );
     std::fs::write(&script_path, script)
         .map_err(|e| format!("Failed writing update helper script: {e}"))?;
@@ -1261,7 +1356,7 @@ Start-Process -FilePath $dst -WorkingDirectory (Split-Path -Parent $dst)
             "-File",
             &script_path.to_string_lossy(),
         ])
-        .creation_flags(CREATE_NO_WINDOW)
+        .creation_flags(DETACHED_UPDATER_FLAGS)
         .spawn()
         .map_err(|e| format!("Failed spawning update helper: {e}"))?;
 
@@ -1322,5 +1417,21 @@ mod tests {
 
         let asset_hdrs = "HTTP/1.1 302 Found\r\nContent-Length: 0\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 12809728\r\n";
         assert_eq!(parse_content_length_from_headers(asset_hdrs), Some(12_809_728));
+    }
+
+    #[test]
+    fn builds_resilient_update_helper_script() {
+        let script = build_windows_update_helper_script(
+            4242,
+            Path::new(r"C:\Temp\Spellbook-v1.9.0-win64.exe"),
+            Path::new(r"C:\Users\harsh\Downloads\Spellbook-v1.8.0-win64.exe"),
+            Some(Path::new(r"C:\Users\harsh\AppData\Local\Programs\Spellbook\Spellbook.exe")),
+            Path::new(r"C:\Users\harsh\AppData\Local\Spellbook\updater.log"),
+        );
+        assert!(script.contains("$targetPid = 4242"));
+        assert!(script.contains("Stop-Process -Id $targetPid -Force"));
+        assert!(script.contains("Move-Item -LiteralPath $dst -Destination $old -Force"));
+        assert!(script.contains("Unblock-File -LiteralPath $dst"));
+        assert!(script.contains(r"Programs\Spellbook\Spellbook.exe"));
     }
 }

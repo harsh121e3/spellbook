@@ -128,33 +128,45 @@ export interface SpecialThemeDashboardDef {
   layout: HomeLayout;
   title: string;
   shortTag: string;
+  badge: string;
+  desc: string;
 }
 
 export const SPECIAL_THEME_DASHBOARD: Record<SpecialThemeId, SpecialThemeDashboardDef> = {
   "alabaster-wyrm": {
-    layout: "classic",
-    title: "Glacial Dragon Altar",
-    shortTag: "Dragon Altar",
+    layout: "exclusive",
+    title: "Wyrm Sanctum",
+    shortTag: "Wyrm Sanctum",
+    badge: "Dragon Exclusive",
+    desc: "Vaulted white-dragon ice cathedral with soaring crest arch, Frost-Breath core meters & gilded Hoard monoliths.",
   },
   arcane: {
-    layout: "grimoire",
-    title: "Living Enchanted Tome",
-    shortTag: "Living Tome",
+    layout: "exclusive",
+    title: "Arcane Conservatory",
+    shortTag: "Conservatory",
+    badge: "Arcane Exclusive",
+    desc: "Living botanical leyline mandala framing the Sorceress with floating mana orbs, arched spell tablets & aether wave.",
   },
   "crimson-nocturne": {
-    layout: "grimoire",
-    title: "Gothic Blood Grimoire",
-    shortTag: "Blood Tome",
+    layout: "exclusive",
+    title: "Vampire Citadel",
+    shortTag: "Blood Citadel",
+    badge: "Vampire Exclusive",
+    desc: "Gothic blood-moon cathedral nave with crowned Sovereign spire, vertical crimson chalice vials & twin velvet rite wings.",
   },
   "abyssal-deep": {
-    layout: "zen",
-    title: "Bathysphere Observatory",
-    shortTag: "Abyssal Zen",
+    layout: "exclusive",
+    title: "Leviathan Bathysphere",
+    shortTag: "Bathysphere",
+    badge: "Ocean Exclusive",
+    desc: "Deep-trench submersible bridge with circular sonar viewport, hydrostatic depth gauge & ballast routing valves.",
   },
   "neon-ronin": {
-    layout: "cyber",
-    title: "Cyber-Tokyo Ronin HUD",
-    shortTag: "Ronin HUD",
+    layout: "exclusive",
+    title: "Neo-Tokyo Ronin Deck",
+    shortTag: "Ronin Deck",
+    badge: "Ronin Exclusive",
+    desc: "Angled cyber-samurai street deck with slanted plasma katana gauges, kanji tactical header & neon trigger bus.",
   },
 };
 

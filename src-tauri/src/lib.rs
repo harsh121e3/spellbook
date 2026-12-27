@@ -1754,11 +1754,19 @@ async fn install_app_update(
     .await
     .map_err(|e| e.to_string())??;
 
-    // Exit cleanly ~350ms later so the detached updater helper swaps Spellbook.exe & relaunches
+    // CRITICAL: Mark QUITTING=true so RunEvent::ExitRequested (tray hibernation guard) does NOT
+    // cancel ah.exit(0), releasing the OS file lock on Spellbook.exe so the updater can swap it!
     let ah = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(350)).await;
+        tokio::time::sleep(Duration::from_millis(320)).await;
+        QUITTING.store(true, Ordering::SeqCst);
+        for (_, win) in ah.webview_windows() {
+            let _ = win.close();
+        }
         ah.exit(0);
+        // Hard safety net: if WebView2 teardown stalls beyond 1.6s, exit so the updater never times out
+        tokio::time::sleep(Duration::from_millis(1600)).await;
+        std::process::exit(0);
     });
     Ok(msg)
 }

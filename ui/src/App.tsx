@@ -54,6 +54,7 @@ import { BatteryCareView, type PowerSample } from "./components/BatteryCareView"
 import { ControllerTester } from "./components/ControllerTester";
 import { CustomThemeStudioModal } from "./components/CustomThemeStudioModal";
 import { DisplayView } from "./components/DisplayView";
+import { ExclusiveThemeDashboardHome } from "./components/ExclusiveThemeDashboards";
 import { GameLauncherView } from "./components/GameLauncherView";
 import { GrimoireGauge } from "./components/GrimoireGauge";
 import {
@@ -799,21 +800,28 @@ export function App() {
   };
 
   const normalizeHomeLayout = (raw?: string | null): HomeLayout => {
-    if (raw === "grimoire" || raw === "cyber" || raw === "zen" || raw === "focus" || raw === "classic") {
+    if (raw === "exclusive" || raw === "grimoire" || raw === "cyber" || raw === "zen" || raw === "focus" || raw === "classic") {
       return raw;
     }
     return "classic";
   };
 
-  const isValidHomeLayout = (raw?: string | null): raw is HomeLayout =>
+  const isValidSharedHomeLayout = (raw?: string | null): raw is Exclude<HomeLayout, "exclusive"> =>
     raw === "classic" || raw === "focus" || raw === "grimoire" || raw === "cyber" || raw === "zen";
 
   const DASHBOARD_LABELS: Record<HomeLayout, string> = {
+    exclusive: "Theme Exclusive",
     classic: "Arcane Altar",
     focus: "G-Helper Focus",
     grimoire: "Fantasy Grimoire",
     cyber: "Cyber Cockpit",
     zen: "Zen Minimal",
+  };
+
+  const rememberStandardLayout = (cur: HomeLayout) => {
+    if (!prevLayoutBeforeThemeSyncRef.current && cur !== "exclusive") {
+      prevLayoutBeforeThemeSyncRef.current = cur;
+    }
   };
 
   const handleTheme = async (
@@ -833,21 +841,18 @@ export function App() {
     const matchedCustom = findCustomTheme(latest.theme, latest.custom_themes);
     const customDash = matchedCustom?.home_layout;
 
-    // 1. Auto-match Home Dashboard for Exclusive Signature Themes & Custom Themes with a paired layout
+    // 1. Auto-match Home Dashboard for Exclusive Signature Themes (bespoke per-theme dashboards!)
+    //    & Custom Themes with a paired layout, restoring cleanly when leaving for a Regular Theme.
     if (isSpecialTheme(latest.theme) && themeDashboardSyncRef.current) {
       const dashDef = SPECIAL_THEME_DASHBOARD[latest.theme];
-      if (!prevLayoutBeforeThemeSyncRef.current) {
-        prevLayoutBeforeThemeSyncRef.current = prevLayout;
-      }
+      rememberStandardLayout(prevLayout);
       if (normalizeHomeLayout(latest.home_layout) !== dashDef.layout) {
         latest = await api.setHomeLayout(dashDef.layout);
         setConfig(latest);
       }
-      notes.push(`matched ${dashDef.title} dashboard`);
-    } else if (isValidHomeLayout(customDash)) {
-      if (!prevLayoutBeforeThemeSyncRef.current) {
-        prevLayoutBeforeThemeSyncRef.current = prevLayout;
-      }
+      notes.push(`unlocked ${dashDef.title} (Theme Exclusive Dashboard)`);
+    } else if (isValidSharedHomeLayout(customDash)) {
+      rememberStandardLayout(prevLayout);
       if (normalizeHomeLayout(latest.home_layout) !== customDash) {
         latest = await api.setHomeLayout(customDash);
         setConfig(latest);
@@ -860,6 +865,9 @@ export function App() {
         latest = await api.setHomeLayout(restoreTarget);
         setConfig(latest);
       }
+    } else if (!isSpecialTheme(latest.theme) && normalizeHomeLayout(latest.home_layout) === "exclusive") {
+      latest = await api.setHomeLayout("classic");
+      setConfig(latest);
     }
 
     // 2. Exclusive Theme Signature Keyboard RGB Sync
@@ -895,7 +903,7 @@ export function App() {
       surfaceAppearanceRef.current,
       [...(config?.custom_themes ?? []), rolled],
     );
-    const dashHint = isValidHomeLayout(rolled.home_layout) ? ` (${DASHBOARD_LABELS[rolled.home_layout]} dashboard)` : "";
+    const dashHint = isValidSharedHomeLayout(rolled.home_layout) ? ` (${DASHBOARD_LABELS[rolled.home_layout]} dashboard)` : "";
     setThemeStudioMsg(`Rolled "${rolled.name}"${dashHint} — previewing live across the app. Click Save to keep it!`);
   };
 
@@ -924,11 +932,15 @@ export function App() {
     if (!randomPreviewTheme || !caps) return;
     const toSave = randomPreviewTheme;
     let updated = await api.saveCustomTheme(toSave, true);
-    if (isValidHomeLayout(toSave.home_layout)) {
-      if (!prevLayoutBeforeThemeSyncRef.current && configRef.current) {
-        prevLayoutBeforeThemeSyncRef.current = normalizeHomeLayout(configRef.current.home_layout);
+    if (isValidSharedHomeLayout(toSave.home_layout)) {
+      if (configRef.current) {
+        rememberStandardLayout(normalizeHomeLayout(configRef.current.home_layout));
       }
       updated = await api.setHomeLayout(toSave.home_layout);
+    } else if (normalizeHomeLayout(updated.home_layout) === "exclusive") {
+      const restored = prevLayoutBeforeThemeSyncRef.current ?? "classic";
+      prevLayoutBeforeThemeSyncRef.current = null;
+      updated = await api.setHomeLayout(restored);
     }
     setRandomPreviewTheme(null);
     setConfig(updated);
@@ -939,7 +951,7 @@ export function App() {
       surfaceAppearanceRef.current,
       updated.custom_themes,
     );
-    const dashNote = isValidHomeLayout(toSave.home_layout) ? ` · matched ${DASHBOARD_LABELS[toSave.home_layout]} dashboard` : "";
+    const dashNote = isValidSharedHomeLayout(toSave.home_layout) ? ` · matched ${DASHBOARD_LABELS[toSave.home_layout]} dashboard` : "";
     setThemeStudioMsg(`Saved and applied "${toSave.name}"${dashNote}!`);
   };
 
@@ -1031,14 +1043,12 @@ export function App() {
     if (enabling) {
       if (isSpecialTheme(config.theme) && !randomPreviewTheme) {
         const dashDef = SPECIAL_THEME_DASHBOARD[config.theme];
-        if (!prevLayoutBeforeThemeSyncRef.current) {
-          prevLayoutBeforeThemeSyncRef.current = normalizeHomeLayout(config.home_layout);
-        }
+        rememberStandardLayout(normalizeHomeLayout(config.home_layout));
         const updated = await api.setHomeLayout(dashDef.layout);
         setConfig(updated);
-        setThemeStudioMsg(`Auto-Match Dashboard ON · switched to ${dashDef.title}.`);
+        setThemeStudioMsg(`Auto-Match Dashboard ON · switched to ${dashDef.title} (Theme Exclusive).`);
       } else {
-        setThemeStudioMsg("Auto-Match Dashboard ON — Exclusive Themes will pair with their signature dashboard.");
+        setThemeStudioMsg("Auto-Match Dashboard ON — Exclusive Themes will open their unique Theme-Exclusive Dashboard.");
       }
     } else {
       if (prevLayoutBeforeThemeSyncRef.current) {
@@ -1522,12 +1532,15 @@ export function App() {
             </div>
           </div>
         )}
-        {/* ==================== HOME (5 SWITCHABLE LAYOUTS: CLASSIC / FOCUS / GRIMOIRE / CYBER / ZEN) ==================== */}
+        {/* ==================== HOME (5 SHARED LAYOUTS + 5 THEME-EXCLUSIVE DASHBOARDS) ==================== */}
         <div key={page} className="page-enter">
         {page === "home" && (() => {
           const previewDash = randomPreviewTheme?.home_layout;
-          const rawLayout = (isValidHomeLayout(previewDash) ? previewDash : config.home_layout ?? "classic") as string;
-          const homeLayout: HomeLayout = normalizeHomeLayout(rawLayout);
+          const rawLayout = (isValidSharedHomeLayout(previewDash) ? previewDash : config.home_layout ?? "classic") as string;
+          const normalizedLayout: HomeLayout = normalizeHomeLayout(rawLayout);
+          const canUseExclusive = !randomPreviewTheme && isSpecialTheme(config.theme);
+          const homeLayout: HomeLayout =
+            normalizedLayout === "exclusive" && !canUseExclusive ? "classic" : normalizedLayout;
           const mageMood =
             config.performance_mode === "turbo" || (tel.cpu_temp_c ?? 0) >= 78
               ? "overdrive"
@@ -1574,6 +1587,9 @@ export function App() {
             onOpenDrive: (letter) => void api.openDrive(letter),
           };
 
+          if (homeLayout === "exclusive" && canUseExclusive) {
+            return <ExclusiveThemeDashboardHome {...sharedHomeProps} />;
+          }
           if (homeLayout === "focus") {
             return <GHelperFocusHome {...sharedHomeProps} />;
           }
@@ -2966,22 +2982,134 @@ export function App() {
               const activeSpecialId: SpecialThemeId | null =
                 !randomPreviewTheme && isSpecialTheme(config.theme) ? config.theme : null;
               const activeSpecialLight = activeSpecialId ? SPECIAL_THEME_LIGHTING[activeSpecialId] : null;
+              const activeExclusiveDash = activeSpecialId ? SPECIAL_THEME_DASHBOARD[activeSpecialId] : null;
+              const currentHomeLayoutNormalized: HomeLayout = (() => {
+                const norm = normalizeHomeLayout(config.home_layout);
+                return norm === "exclusive" && !activeExclusiveDash ? "classic" : norm;
+              })();
 
               return (
               <div style={{ display: "grid", gap: 14 }}>
-                {/* HOME DASHBOARD LAYOUT SWITCHER (5 DISTINCT ARCHETYPES) */}
+                {/* HOME DASHBOARD LAYOUT SWITCHER (5 SHARED + DYNAMIC THEME-EXCLUSIVE DASHBOARD WHEN ON A SPECIAL THEME) */}
                 <div className="card">
                   <div className="card-title" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
                       <LayoutGrid size={15} style={{ color: "var(--accent)" }} />
-                      Home Dashboard Layout (5 Styles)
+                      {activeExclusiveDash
+                        ? "Home Dashboard Layout (5 Styles + 1 Theme Exclusive)"
+                        : "Home Dashboard Layout (5 Styles)"}
                     </span>
                     <span style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 500 }}>
-                      Works seamlessly with every built-in, custom &amp; random theme
+                      {activeExclusiveDash && activeSpecialLight
+                        ? `Unlocked ${activeExclusiveDash.title} — exclusive to ${activeSpecialLight.themeName} (or override anytime)`
+                        : "Works seamlessly with every built-in, custom & random theme"}
                     </span>
                   </div>
 
-                  <div className="layout-picker-grid">
+                  <div className={`layout-picker-grid ${activeExclusiveDash ? "has-exclusive" : ""}`}>
+                    {activeExclusiveDash && activeSpecialId && (() => {
+                      const active = currentHomeLayoutNormalized === "exclusive";
+                      return (
+                        <button
+                          key="exclusive"
+                          type="button"
+                          className={`layout-choice-card exclusive-only ${active ? "active" : ""}`}
+                          onClick={async () => {
+                            prevLayoutBeforeThemeSyncRef.current = null;
+                            setConfig(await api.setHomeLayout("exclusive"));
+                          }}
+                        >
+                          <div className="layout-wireframe exclusive-wireframe">
+                            {activeSpecialId === "alabaster-wyrm" && (
+                              <svg viewBox="0 0 180 64" width="100%" height="100%" aria-hidden="true">
+                                <rect x="6" y="4" width="168" height="30" rx="5" fill="var(--accent)" fillOpacity="0.1" stroke="var(--wyrm-gold, #D4AF37)" strokeWidth="1.2" />
+                                <rect x="12" y="10" width="44" height="8" rx="2.5" fill="var(--accent-2)" fillOpacity="0.34" />
+                                <rect x="12" y="21" width="44" height="8" rx="2.5" fill="var(--accent)" fillOpacity="0.28" />
+                                <circle cx="90" cy="19" r="12" fill="var(--accent-2)" fillOpacity="0.28" stroke="var(--wyrm-gold, #D4AF37)" strokeWidth="1.4" />
+                                <rect x="124" y="10" width="44" height="8" rx="2.5" fill="var(--accent-2)" fillOpacity="0.34" />
+                                <rect x="124" y="21" width="44" height="8" rx="2.5" fill="var(--wyrm-gold, #D4AF37)" fillOpacity="0.38" />
+                                <rect x="6" y="38" width="82" height="22" rx="4" fill="var(--border-strong)" opacity="0.42" />
+                                <rect x="92" y="38" width="82" height="22" rx="4" fill="var(--accent-2)" fillOpacity="0.22" />
+                              </svg>
+                            )}
+                            {activeSpecialId === "arcane" && (
+                              <svg viewBox="0 0 180 64" width="100%" height="100%" aria-hidden="true">
+                                <rect x="6" y="4" width="58" height="56" rx="8" fill="#C8A4FF" fillOpacity="0.14" stroke="#34D399" strokeWidth="1.2" />
+                                <circle cx="35" cy="21" r="11" fill="#C8A4FF" fillOpacity="0.35" stroke="#34D399" strokeWidth="1.2" />
+                                <circle cx="23" cy="44" r="6" fill="none" stroke="#C8A4FF" strokeWidth="1.5" />
+                                <circle cx="47" cy="44" r="6" fill="none" stroke="#34D399" strokeWidth="1.5" />
+                                <path d="M70,18 Q70,5 86,5 Q102,5 102,18 L102,24 L70,24 Z" fill="#C8A4FF" fillOpacity="0.36" />
+                                <path d="M106,18 Q106,5 122,5 Q138,5 138,18 L138,24 L106,24 Z" fill="#34D399" fillOpacity="0.32" />
+                                <path d="M142,18 Q142,5 158,5 Q174,5 174,18 L174,24 L142,24 Z" fill="#F472B6" fillOpacity="0.28" />
+                                <rect x="70" y="28" width="104" height="14" rx="4" fill="var(--border-strong)" opacity="0.45" />
+                                <rect x="70" y="45" width="104" height="15" rx="4" fill="#34D399" fillOpacity="0.2" />
+                              </svg>
+                            )}
+                            {activeSpecialId === "crimson-nocturne" && (
+                              <svg viewBox="0 0 180 64" width="100%" height="100%" aria-hidden="true">
+                                <rect x="6" y="6" width="48" height="54" rx="4" fill="var(--border-strong)" fillOpacity="0.28" stroke="#F43F5E" strokeOpacity="0.45" strokeWidth="1" />
+                                <path d="M58,14 L90,3 L122,14 L122,60 L58,60 Z" fill="#F43F5E" fillOpacity="0.16" stroke="#F43F5E" strokeWidth="1.3" />
+                                <circle cx="90" cy="21" r="10" fill="#F43F5E" fillOpacity="0.36" stroke="#EAB308" strokeWidth="1.2" />
+                                <rect x="66" y="38" width="8" height="18" rx="3" fill="#F43F5E" opacity="0.85" />
+                                <rect x="79" y="41" width="8" height="15" rx="3" fill="#EAB308" opacity="0.8" />
+                                <rect x="92" y="36" width="8" height="20" rx="3" fill="#F43F5E" opacity="0.85" />
+                                <rect x="105" y="42" width="8" height="14" rx="3" fill="#BE123C" opacity="0.85" />
+                                <rect x="126" y="6" width="48" height="54" rx="4" fill="var(--border-strong)" fillOpacity="0.28" stroke="#EAB308" strokeOpacity="0.45" strokeWidth="1" />
+                              </svg>
+                            )}
+                            {activeSpecialId === "abyssal-deep" && (
+                              <svg viewBox="0 0 180 64" width="100%" height="100%" aria-hidden="true">
+                                <rect x="6" y="4" width="60" height="56" rx="8" fill="#38E8FF" fillOpacity="0.1" stroke="#38E8FF" strokeWidth="1.2" />
+                                <circle cx="36" cy="27" r="17" fill="none" stroke="#38E8FF" strokeWidth="1.6" />
+                                <circle cx="36" cy="27" r="11" fill="#2DD4BF" fillOpacity="0.32" stroke="#2DD4BF" strokeWidth="1" strokeDasharray="3 2" />
+                                <rect x="14" y="49" width="44" height="6" rx="3" fill="#38E8FF" fillOpacity="0.3" />
+                                <rect x="71" y="4" width="103" height="26" rx="5" fill="var(--border-strong)" fillOpacity="0.35" stroke="#38E8FF" strokeOpacity="0.4" strokeWidth="1" />
+                                <rect x="77" y="10" width="64" height="4" rx="2" fill="#38E8FF" opacity="0.8" />
+                                <rect x="77" y="17" width="48" height="4" rx="2" fill="#2DD4BF" opacity="0.7" />
+                                <rect x="77" y="24" width="76" height="3" rx="1.5" fill="#38E8FF" opacity="0.55" />
+                                <rect x="71" y="34" width="49" height="26" rx="5" fill="#38E8FF" fillOpacity="0.18" />
+                                <rect x="125" y="34" width="49" height="26" rx="5" fill="#2DD4BF" fillOpacity="0.18" />
+                              </svg>
+                            )}
+                            {activeSpecialId === "neon-ronin" && (
+                              <svg viewBox="0 0 180 64" width="100%" height="100%" aria-hidden="true">
+                                <polygon points="10,4 66,4 58,38 6,38" fill="#00F0FF" fillOpacity="0.16" stroke="#00F0FF" strokeWidth="1.3" />
+                                <circle cx="36" cy="20" r="10" fill="#FF2A85" fillOpacity="0.34" stroke="#00F0FF" strokeWidth="1.2" />
+                                <polygon points="72,4 122,4 118,16 68,16" fill="#00F0FF" fillOpacity="0.34" />
+                                <polygon points="127,4 174,4 170,16 123,16" fill="#FF2A85" fillOpacity="0.34" />
+                                <polygon points="69,19 119,19 115,31 65,31" fill="#FF2A85" fillOpacity="0.26" />
+                                <polygon points="124,19 172,19 168,31 120,31" fill="#00F0FF" fillOpacity="0.26" />
+                                <rect x="6" y="42" width="102" height="18" rx="2" fill="#00F0FF" fillOpacity="0.15" stroke="#00F0FF" strokeOpacity="0.5" strokeWidth="1" />
+                                <rect x="112" y="42" width="62" height="18" rx="2" fill="#FF2A85" fillOpacity="0.18" stroke="#FF2A85" strokeOpacity="0.5" strokeWidth="1" />
+                              </svg>
+                            )}
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                            <span style={{ fontSize: 13, fontWeight: 800, display: "inline-flex", alignItems: "center", gap: 5 }}>
+                              <Sparkles size={12} style={{ color: "var(--accent)" }} />
+                              {activeExclusiveDash.title}
+                            </span>
+                            <span
+                              style={{
+                                fontSize: 9,
+                                fontWeight: 800,
+                                padding: "2px 7px",
+                                borderRadius: 999,
+                                background: active ? "var(--accent)" : "color-mix(in srgb, var(--accent) 22%, var(--bg-card))",
+                                color: active ? "#090C12" : "var(--accent)",
+                                textTransform: "uppercase",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {active ? "Active" : activeExclusiveDash.badge}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 11, color: "var(--text-muted)", lineHeight: 1.35 }}>
+                            {activeExclusiveDash.desc}
+                          </div>
+                        </button>
+                      );
+                    })()}
                     {(
                       [
                         {
@@ -3006,28 +3134,17 @@ export function App() {
                           id: "cyber" as HomeLayout,
                           title: "Cyber Cockpit",
                           badge: "Futuristic",
-                          desc: "Aerospace reticle HUD visor, holo-framed emblem, 4 digital telemetry cells, LED bus & 01–04 command rails.",
+                          desc: "Aerospace reticle HUD visor, integrated Holo-Guardian bay, 4 digital telemetry cells, LED bus & 01–04 command rails.",
                         },
                         {
                           id: "zen" as HomeLayout,
                           title: "Zen Minimal",
                           badge: "Minimal",
-                          desc: "Editorial atelier with giant hairline-separated numerals, unified 4-column command bar & whisper-quiet pills.",
+                          desc: "Editorial atelier with integrated portrait hero, giant hairline-separated numerals, 4-col command bar & whisper pills.",
                         },
                       ]
                     ).map((opt) => {
-                      const rawL = (config.home_layout ?? "classic") as string;
-                      const currentNormalized: HomeLayout =
-                        rawL === "grimoire"
-                          ? "grimoire"
-                          : rawL === "cyber"
-                            ? "cyber"
-                            : rawL === "zen"
-                              ? "zen"
-                              : rawL === "focus"
-                                ? "focus"
-                                : "classic";
-                      const active = currentNormalized === opt.id;
+                      const active = currentHomeLayoutNormalized === opt.id;
                       return (
                         <button
                           key={opt.id}
@@ -3640,7 +3757,7 @@ export function App() {
                             if (imported) {
                               let updated = imported;
                               const importedCt = findCustomTheme(updated.theme, updated.custom_themes);
-                              if (isValidHomeLayout(importedCt?.home_layout)) {
+                              if (isValidSharedHomeLayout(importedCt?.home_layout)) {
                                 updated = await api.setHomeLayout(importedCt.home_layout);
                               }
                               setRandomPreviewTheme(null);
@@ -3652,7 +3769,7 @@ export function App() {
                                 surfaceAppearanceRef.current,
                                 updated.custom_themes,
                               );
-                              const dashNote = isValidHomeLayout(importedCt?.home_layout)
+                              const dashNote = isValidSharedHomeLayout(importedCt?.home_layout)
                                 ? ` · matched ${DASHBOARD_LABELS[importedCt.home_layout]} dashboard`
                                 : "";
                               setThemeStudioMsg(`Imported and applied custom theme${dashNote}.`);
@@ -3787,7 +3904,7 @@ export function App() {
                               <div style={{ fontSize: 13.5, fontWeight: 700 }}>{ct.name}</div>
                               <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 1 }}>
                                 {ct.subtitle || `${ct.mode} · ${ct.card_style}`}
-                                {isValidHomeLayout(ct.home_layout) ? ` · ${DASHBOARD_LABELS[ct.home_layout]}` : ""}
+                                {isValidSharedHomeLayout(ct.home_layout) ? ` · ${DASHBOARD_LABELS[ct.home_layout]}` : ""}
                               </div>
                             </div>
 
@@ -4870,11 +4987,15 @@ export function App() {
           onSaved={async (saved) => {
             setRandomPreviewTheme(null);
             let updated = await api.saveCustomTheme(saved, true);
-            if (isValidHomeLayout(saved.home_layout)) {
-              if (!prevLayoutBeforeThemeSyncRef.current && configRef.current) {
-                prevLayoutBeforeThemeSyncRef.current = normalizeHomeLayout(configRef.current.home_layout);
+            if (isValidSharedHomeLayout(saved.home_layout)) {
+              if (configRef.current) {
+                rememberStandardLayout(normalizeHomeLayout(configRef.current.home_layout));
               }
               updated = await api.setHomeLayout(saved.home_layout);
+            } else if (normalizeHomeLayout(updated.home_layout) === "exclusive") {
+              const restored = prevLayoutBeforeThemeSyncRef.current ?? "classic";
+              prevLayoutBeforeThemeSyncRef.current = null;
+              updated = await api.setHomeLayout(restored);
             }
             setConfig(updated);
             applyThemeToDocument(
@@ -4885,7 +5006,7 @@ export function App() {
               updated.custom_themes,
             );
             setThemeEditor(null);
-            const dashNote = isValidHomeLayout(saved.home_layout)
+            const dashNote = isValidSharedHomeLayout(saved.home_layout)
               ? ` · matched ${DASHBOARD_LABELS[saved.home_layout]} dashboard`
               : "";
             setThemeStudioMsg(`Saved and applied "${saved.name}"${dashNote}.`);

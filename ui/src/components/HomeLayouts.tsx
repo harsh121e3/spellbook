@@ -21,6 +21,11 @@ import {
   Usb,
   Zap,
 } from "lucide-react";
+import abyssArt from "../assets/crests/abyssal-deep.jpg";
+import wyrmArt from "../assets/crests/alabaster-wyrm.jpg";
+import sorceressArt from "../assets/crests/arcane-sorceress.jpg";
+import vampireArt from "../assets/crests/crimson-nocturne.jpg";
+import roninArt from "../assets/crests/neon-ronin.jpg";
 import type {
   AuraMode,
   CustomTheme,
@@ -84,6 +89,29 @@ export interface HomeLayoutSharedProps {
   onToggleCustomFans: () => void;
   onOpenPage: (page: "games" | "performance" | "battery" | "display" | "lighting") => void;
   onOpenDrive: (letter: string) => void;
+}
+
+function getCenterpieceArtBackdrop(p: HomeLayoutSharedProps): { src: string; pos: string } | null {
+  if (!p.activeCustomTheme) {
+    switch (p.config.theme) {
+      case "alabaster-wyrm":
+        return { src: wyrmArt, pos: "center 34%" };
+      case "arcane":
+        return { src: sorceressArt, pos: "center 20%" };
+      case "crimson-nocturne":
+        return { src: vampireArt, pos: "center 24%" };
+      case "abyssal-deep":
+        return { src: abyssArt, pos: "center 38%" };
+      case "neon-ronin":
+        return { src: roninArt, pos: "center 30%" };
+      default:
+        return null;
+    }
+  }
+  if (p.activeEmblemUrl) {
+    return { src: p.activeEmblemUrl, pos: "center 24%" };
+  }
+  return null;
 }
 
 function renderMageOrEmblem(p: HomeLayoutSharedProps, size: number) {
@@ -219,6 +247,7 @@ export function GHelperFocusHome(p: HomeLayoutSharedProps) {
   const batPct = Math.max(0, Math.min(100, tel.battery_percent ?? 80));
   const activeCap = config.charge_once_to_100 ? 100 : config.charge_limit_percent;
   const maxFanRpm = Math.max(tel.cpu_fan_rpm ?? 0, tel.gpu_fan_rpm ?? 0);
+  const heroArt = getCenterpieceArtBackdrop(p);
 
   const arcC = 150.8;
   const cpuArcFill = arcC * (1 - Math.max(0.06, Math.min(1, p.cpuPct / 100)));
@@ -272,9 +301,14 @@ export function GHelperFocusHome(p: HomeLayoutSharedProps) {
         {/* LEFT SPOTLIGHT MONOLITH */}
         <aside className="card focus-monolith">
           <div className="focus-pedestal">
+            {heroArt && (
+              <div className="shared-hero-art-bleed focus-art-bleed" aria-hidden="true">
+                <img src={heroArt.src} alt="" draggable={false} style={{ objectPosition: heroArt.pos }} />
+              </div>
+            )}
             <div className="focus-pedestal-halo" />
-            <div style={{ position: "relative", zIndex: 1 }}>{renderMageOrEmblem(p, 132)}</div>
-            <div className="focus-pedestal-badge">
+            <div style={{ position: "relative", zIndex: 1 }}>{renderMageOrEmblem(p, 178)}</div>
+            <div className="focus-pedestal-badge" style={{ position: "relative", zIndex: 2 }}>
               <span>{lore.perfLabels[config.performance_mode]}</span>
               <span style={{ opacity: 0.4 }}>·</span>
               <span>{activeProfile.spl_watts}W</span>
@@ -711,6 +745,7 @@ export function FantasyGrimoireHome(p: HomeLayoutSharedProps) {
   const ramTotalGb = tel.ram_total_mb / 1024;
   const ramPct = tel.ram_total_mb > 0 ? Math.min(100, Math.round((tel.ram_used_mb / tel.ram_total_mb) * 100)) : 0;
   const battPct = Math.max(0, Math.min(100, tel.battery_percent ?? 0));
+  const heroArt = getCenterpieceArtBackdrop(p);
   const moodTitle =
     p.mageMood === "overdrive"
       ? "AWAKENED OVERDRIVE"
@@ -731,28 +766,33 @@ export function FantasyGrimoireHome(p: HomeLayoutSharedProps) {
       <div className="grimoire-tome-shell">
         {/* LEFT FOLIO: GUARDIAN SANCTUARY */}
         <section className="card grimoire-folio grimoire-folio-left">
+          {heroArt && (
+            <div className="shared-hero-art-bleed grimoire-art-bleed" aria-hidden="true">
+              <img src={heroArt.src} alt="" draggable={false} style={{ objectPosition: heroArt.pos }} />
+            </div>
+          )}
           <GrimoireCornerFiligree />
 
-          <div className="grimoire-folio-head">
+          <div className="grimoire-folio-head" style={{ position: "relative", zIndex: 2 }}>
             <span className="grimoire-chapter-tag">
               <BookOpen size={12} /> FOLIO I · GUARDIAN
             </span>
             <span className="grimoire-rank-pill">{moodTitle}</span>
           </div>
 
-          <div className="grimoire-medallion-stage">
+          <div className="grimoire-medallion-stage" style={{ position: "relative", zIndex: 2 }}>
             <div className="grimoire-rune-halo">
-              <svg className="grimoire-halo-svg outer" viewBox="0 0 184 184" aria-hidden="true">
-                <circle cx="92" cy="92" r="85" fill="none" stroke="var(--accent)" strokeWidth="1" strokeDasharray="2.5 6" opacity="0.55" />
-                <polygon points="92,2 96,10 88,10" fill="var(--accent)" opacity="0.9" />
-                <polygon points="92,182 96,174 88,174" fill="var(--accent-2)" opacity="0.9" />
-                <polygon points="2,92 10,88 10,96" fill="var(--accent-2)" opacity="0.7" />
-                <polygon points="182,92 174,88 174,96" fill="var(--accent)" opacity="0.7" />
+              <svg className="grimoire-halo-svg outer" viewBox="0 0 216 216" aria-hidden="true">
+                <circle cx="108" cy="108" r="100" fill="none" stroke="var(--accent)" strokeWidth="1" strokeDasharray="2.5 6" opacity="0.58" />
+                <polygon points="108,2 112,11 104,11" fill="var(--accent)" opacity="0.92" />
+                <polygon points="108,214 112,205 104,205" fill="var(--accent-2)" opacity="0.92" />
+                <polygon points="2,108 11,104 11,112" fill="var(--accent-2)" opacity="0.74" />
+                <polygon points="214,108 205,104 205,112" fill="var(--accent)" opacity="0.74" />
               </svg>
-              <svg className="grimoire-halo-svg inner" viewBox="0 0 184 184" aria-hidden="true">
-                <circle cx="92" cy="92" r="74" fill="none" stroke="var(--accent-2)" strokeWidth="1.2" strokeDasharray="16 10 3 10" opacity="0.62" />
+              <svg className="grimoire-halo-svg inner" viewBox="0 0 216 216" aria-hidden="true">
+                <circle cx="108" cy="108" r="88" fill="none" stroke="var(--accent-2)" strokeWidth="1.3" strokeDasharray="16 10 3 10" opacity="0.65" />
               </svg>
-              <div className="grimoire-mage-core">{renderMageOrEmblem(p, 126)}</div>
+              <div className="grimoire-mage-core">{renderMageOrEmblem(p, 174)}</div>
             </div>
 
             <div style={{ textAlign: "center", marginTop: 10 }}>
@@ -1116,13 +1156,14 @@ export function CyberCockpitHome(p: HomeLayoutSharedProps) {
   const ramTotalGb = tel.ram_total_mb / 1024;
   const ramPct = tel.ram_total_mb > 0 ? Math.min(100, Math.round((tel.ram_used_mb / tel.ram_total_mb) * 100)) : 0;
   const battPct = Math.max(0, Math.min(100, tel.battery_percent ?? 0));
+  const maxFanRpm = Math.max(tel.cpu_fan_rpm ?? 0, tel.gpu_fan_rpm ?? 0);
+  const heroArt = getCenterpieceArtBackdrop(p);
 
   return (
     <div className="cyber-hud-root">
       {/* TOP TACTICAL VISOR STRIP */}
       <section className="cyber-panel cyber-visor-bar">
         <div className="cyber-identity-cluster">
-          <div className="cyber-holo-frame">{renderMageOrEmblem(p, 60)}</div>
           <div>
             <div className="cyber-sys-code">
               <span className="cyber-live-dot" />
@@ -1193,8 +1234,32 @@ export function CyberCockpitHome(p: HomeLayoutSharedProps) {
 
       {/* MIDDLE TACTICAL MATRIX */}
       <section className="cyber-matrix-grid">
-        {/* LEFT: SEAMLESS SCOPE + LED-PIP AUX BUS */}
+        {/* LEFT: INTEGRATED HOLO-GUARDIAN BAY + SEAMLESS SCOPE + LED-PIP AUX BUS */}
         <div className="cyber-left-col">
+          <div className="cyber-panel cyber-guardian-bay">
+            {heroArt && (
+              <div className="shared-hero-art-bleed cyber-art-bleed" aria-hidden="true">
+                <img src={heroArt.src} alt="" draggable={false} style={{ objectPosition: heroArt.pos }} />
+              </div>
+            )}
+            <div className="cyber-holo-frame">{renderMageOrEmblem(p, 144)}</div>
+            <div className="cyber-guardian-info">
+              <div className="cyber-rail-head">
+                <span style={{ color: "var(--accent)" }}>GUARDIAN // HOLO LINK</span>
+                <span style={{ color: "var(--accent-2)" }}>{activeProfile.spl_watts}W CAP</span>
+              </div>
+              <div className="cyber-guardian-mode">{lore.perfLabels[config.performance_mode].toUpperCase()}</div>
+              <div className="cyber-guardian-stats">
+                <span>FANS {maxFanRpm.toLocaleString()} RPM</span>
+                <span>·</span>
+                <span>{gpuSleeping ? "DGPU ECO 0W" : lore.gpuLabels[config.gpu_mode].toUpperCase()}</span>
+                <span>·</span>
+                <span>{caps.display.current_hz}HZ</span>
+              </div>
+              {p.homeActionMsg && <div className="cyber-guardian-msg">{p.homeActionMsg}</div>}
+            </div>
+          </div>
+
           <div className="cyber-panel" style={{ padding: "12px 14px", flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
             <div className="cyber-rail-head">
               <span>
@@ -1447,13 +1512,19 @@ export function ZenMinimalHome(p: HomeLayoutSharedProps) {
   const diskPct = tel.storage_total_gb > 0 ? Math.min(100, Math.round((tel.storage_used_gb / tel.storage_total_gb) * 100)) : 0;
   const diskAvailGb = Math.max(0, tel.storage_total_gb - tel.storage_used_gb).toFixed(0);
   const fanDisplay = maxFanRpm <= 80 ? "0" : maxFanRpm >= 1000 ? `${(maxFanRpm / 1000).toFixed(1)}k` : `${maxFanRpm}`;
+  const heroArt = getCenterpieceArtBackdrop(p);
 
   return (
     <div className="zen-home-root">
-      {/* 1. SERENE EDITORIAL HERO CANVAS */}
+      {/* 1. SERENE EDITORIAL HERO CANVAS WITH INTEGRATED PORTRAIT SHOWCASE */}
       <section className="card zen-hero-canvas">
+        {heroArt && (
+          <div className="shared-hero-art-bleed zen-art-bleed" aria-hidden="true">
+            <img src={heroArt.src} alt="" draggable={false} style={{ objectPosition: heroArt.pos }} />
+          </div>
+        )}
         <div className="zen-identity">
-          <div className="zen-emblem-disc">{renderMageOrEmblem(p, 68)}</div>
+          <div className="zen-emblem-disc">{renderMageOrEmblem(p, 130)}</div>
           <div>
             <div className="zen-kicker">
               <span className="zen-status-dot" data-ac={tel.power_source !== "battery"} />

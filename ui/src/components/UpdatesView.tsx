@@ -95,6 +95,38 @@ function ReleaseNotesBody({ markdown }: { markdown: string }) {
             </div>
           );
         }
+        if (line.startsWith("> ")) {
+          return (
+            <div
+              key={i}
+              className="upd-notes-p"
+              style={{
+                padding: "6px 10px",
+                borderLeft: "2px solid var(--accent)",
+                background: "color-mix(in srgb, var(--accent) 8%, transparent)",
+                borderRadius: "0 6px 6px 0",
+                margin: "4px 0",
+              }}
+            >
+              {renderInline(line.slice(2))}
+            </div>
+          );
+        }
+        if (line.startsWith("|") && line.endsWith("|")) {
+          const cells = line
+            .slice(1, -1)
+            .split("|")
+            .map((c) => c.trim());
+          if (cells.every((c) => /^:?-+:?$/.test(c))) {
+            return null;
+          }
+          return (
+            <div key={i} className="upd-notes-li">
+              <span className="upd-notes-dot" />
+              <span>{renderInline(cells.join(" — "))}</span>
+            </div>
+          );
+        }
         if (line.startsWith("- ") || line.startsWith("* ")) {
           return (
             <div key={i} className="upd-notes-li">
