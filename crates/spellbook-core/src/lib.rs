@@ -966,6 +966,10 @@ impl SpellbookBackend {
                 if let Some(lively_exe) = suspended_lively {
                     resume_lively_after_gpu_switch(lively_exe);
                 }
+                // Reset sleep/wake wall clock after blocking GPU switch so it never triggers a false sleep-resume loop
+                if let Ok(mut last) = self.last_wall_tick.lock() {
+                    *last = (SystemTime::now(), Instant::now());
+                }
                 append_log(&format!(
                     "set_gpu_mode(Eco): acpi={r:?}, confirmed_eco={confirmed_eco}, lively_restarted={lively_restarted}"
                 ));
@@ -1780,7 +1784,7 @@ impl SpellbookBackend {
                 .duration_since(last.0)
                 .unwrap_or_else(|_| Duration::from_secs(0));
             *last = (now_sys, now_inst);
-            wall_delta >= Duration::from_secs(12)
+            wall_delta >= Duration::from_secs(25)
         } else {
             false
         };
@@ -1813,12 +1817,13 @@ impl SpellbookBackend {
                 if let Ok(mut dimmed) = self.kb_idle_dimmed.lock() {
                     *dimmed = false;
                 }
-                if cfg.gpu_mode == GpuMode::Optimized
+                if !want_eco_now
+                    && cfg.gpu_mode == GpuMode::Optimized
                     && self.acpi.get_gpu_mux_ultimate() != Some(true)
-                    && self.acpi.get_gpu_eco() != Some(want_eco_now)
+                    && self.acpi.get_gpu_eco() == Some(true)
                 {
                     if let Ok(mut pending) = self.pending_eco_switch.lock() {
-                        *pending = Some((want_eco_now, Instant::now() + Duration::from_secs(2)));
+                        *pending = Some((false, Instant::now() + Duration::from_secs(2)));
                     }
                 }
             }
@@ -2063,6 +2068,10 @@ impl SpellbookBackend {
                 }
                 if let Some(lively_exe) = suspended_lively {
                     resume_lively_after_gpu_switch(lively_exe);
+                }
+                // Reset sleep/wake wall clock after blocking GPU switch so it never triggers a false sleep-resume loop
+                if let Ok(mut last) = self.last_wall_tick.lock() {
+                    *last = (SystemTime::now(), Instant::now());
                 }
                 append_log(&format!(
                     "Optimized GPU AC/Battery switch: on_ac={on_ac} -> eco={want_eco}, res={r:?}, lively_restarted={lively_restarted}"

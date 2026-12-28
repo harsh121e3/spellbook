@@ -862,6 +862,19 @@ fn is_helper_exe(name_lower: &str) -> bool {
 
 /// Finds the primary game executable inside an installation directory (largest non-helper `.exe`).
 fn find_primary_exe(dir: &std::path::Path, depth: u8) -> Option<(String, String, u64)> {
+    let mut budget: usize = 120;
+    find_primary_exe_budgeted(dir, depth, &mut budget)
+}
+
+fn find_primary_exe_budgeted(
+    dir: &std::path::Path,
+    depth: u8,
+    budget: &mut usize,
+) -> Option<(String, String, u64)> {
+    if *budget == 0 {
+        return None;
+    }
+    *budget -= 1;
     let entries = std::fs::read_dir(dir).ok()?;
     let mut best: Option<(String, String, u64)> = None;
     for entry in entries.flatten() {
@@ -880,14 +893,20 @@ fn find_primary_exe(dir: &std::path::Path, depth: u8) -> Option<(String, String,
                     }
                 }
             }
-        } else if path.is_dir() && depth > 0 {
+        } else if path.is_dir() && depth > 0 && *budget > 0 {
             let dname = path
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("")
                 .to_ascii_lowercase();
-            if dname != "_commonredist" && dname != "directx" && dname != "redist" && dname != "support" {
-                if let Some(sub) = find_primary_exe(&path, depth - 1) {
+            let is_numeric_chunk = dname.len() >= 3 && dname.bytes().all(|b| b.is_ascii_digit());
+            if !is_numeric_chunk
+                && dname != "_commonredist"
+                && dname != "directx"
+                && dname != "redist"
+                && dname != "support"
+            {
+                if let Some(sub) = find_primary_exe_budgeted(&path, depth - 1, budget) {
                     if best.as_ref().map(|b| sub.2 > b.2).unwrap_or(true) {
                         best = Some(sub);
                     }
@@ -1003,12 +1022,7 @@ pub fn scan_installed_games() -> Vec<InstalledGame> {
                         continue;
                     }
                     let game_dir = steamapps.join("common").join(&dir_name);
-                    let found_exe = find_primary_exe(&game_dir, 5).or_else(|| {
-                        appid
-                            .as_deref()
-                            .and_then(|aid| find_primary_exe(&steamapps.join("downloading").join(aid), 5))
-                    });
-                    if let Some((exe, full_path, _)) = found_exe {
+                    if let Some((exe, full_path, _)) = find_primary_exe(&game_dir, 5) {
                         let key = exe.to_ascii_lowercase();
                         if seen_exes.insert(key) {
                             let (mut cover, mut hero, mut logo) = appid
