@@ -1440,15 +1440,13 @@ export function App() {
           <button
             className="status-pill status-bat clickable"
             onClick={() => setPage("battery")}
-            title="Battery status & charge cap"
+            title={`Battery ${tel.battery_percent ?? "--"}% · ${tel.power_source !== "battery" ? "AC Power" : "On Battery"} — click for Battery Care`}
           >
             <BatteryCharging size={12} />
             <span>{tel.battery_percent ?? "--"}%</span>
+            <span className="pill-sep">·</span>
+            <span className="pill-sub">{tel.power_source !== "battery" ? "AC" : "BAT"}</span>
           </button>
-
-          <span className="status-pill status-power-src" title="Active power source">
-            {tel.power_source !== "battery" ? "AC" : "BAT"}
-          </span>
 
           <button
             className="status-pill status-mode accent clickable"
@@ -1457,12 +1455,6 @@ export function App() {
           >
             {formatPerfLabel(effectiveThemeId, config.performance_mode, effectiveCustomThemes)}
           </button>
-
-          {caps.is_admin && (
-            <span className="status-pill status-admin accent" title="Running with Administrator privileges">
-              <ShieldCheck size={12} /> ADMIN
-            </span>
-          )}
 
           <div className="win-controls">
             <button

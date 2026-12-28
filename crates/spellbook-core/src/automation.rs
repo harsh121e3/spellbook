@@ -84,12 +84,58 @@ impl AutomationEngine {
         self.evaluate_at(cfg, power_source, foreground_proc, active_game_still_running, Instant::now())
     }
 
+    pub fn evaluate_with_immersive(
+        &mut self,
+        cfg: &AutomationConfig,
+        power_source: PowerSource,
+        foreground_proc: Option<&str>,
+        active_game_still_running: bool,
+        is_fullscreen_game: bool,
+        max_panel_hz: Option<u32>,
+        current_mode: PerformanceMode,
+    ) -> Option<AutoApplyAction> {
+        self.evaluate_full(
+            cfg,
+            power_source,
+            foreground_proc,
+            active_game_still_running,
+            is_fullscreen_game,
+            max_panel_hz,
+            current_mode,
+            Instant::now(),
+        )
+    }
+
     pub fn evaluate_at(
         &mut self,
         cfg: &AutomationConfig,
         power_source: PowerSource,
         foreground_proc: Option<&str>,
         active_game_still_running: bool,
+        now: Instant,
+    ) -> Option<AutoApplyAction> {
+        self.evaluate_full(
+            cfg,
+            power_source,
+            foreground_proc,
+            active_game_still_running,
+            false,
+            None,
+            PerformanceMode::Balanced,
+            now,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn evaluate_full(
+        &mut self,
+        cfg: &AutomationConfig,
+        power_source: PowerSource,
+        foreground_proc: Option<&str>,
+        active_game_still_running: bool,
+        is_fullscreen_game: bool,
+        max_panel_hz: Option<u32>,
+        current_mode: PerformanceMode,
         now: Instant,
     ) -> Option<AutoApplyAction> {
         if !cfg.enabled || cfg.paused {
@@ -99,6 +145,15 @@ impl AutomationEngine {
         let on_ac = power_source != PowerSource::Battery;
         let enter_debounce = Duration::from_secs(2);
         let exit_debounce = Duration::from_secs(3);
+
+        let immersive_light = || -> (Option<AuraMode>, Option<u8>) {
+            match cfg.immersive_lighting.to_ascii_lowercase().as_str() {
+                "off" => (None, Some(0)),
+                "dim" => (None, Some(1)),
+                "keep" => (None, None),
+                _ => (Some(AuraMode::AmbientSync), Some(3)),
+            }
+        };
 
         // 1. Check matching per-game / per-app rule
         let matched: Option<&AppAutomationRule> = foreground_proc.and_then(|proc_name| {
@@ -125,15 +180,24 @@ impl AutomationEngine {
                             .as_deref()
                             .filter(|s| !s.trim().is_empty())
                             .unwrap_or(&rule_key);
+                        let (imm_mode, imm_bright) = if cfg.immersive_mode {
+                            immersive_light()
+                        } else {
+                            (None, None)
+                        };
                         return Some(AutoApplyAction {
-                            reason: format!("Game Profile: {label}"),
+                            reason: if cfg.immersive_mode {
+                                format!("Immersive Game: {label}")
+                            } else {
+                                format!("Game Profile: {label}")
+                            },
                             is_game_enter: true,
                             is_game_exit: false,
                             mode: rule.mode,
                             fan_preset: rule.fan_preset.clone(),
-                            refresh_rate_hz: rule.refresh_rate_hz,
-                            light_brightness: rule.keyboard_brightness,
-                            light_mode: rule.light_mode,
+                            refresh_rate_hz: rule.refresh_rate_hz.or(if cfg.immersive_mode { max_panel_hz } else { None }),
+                            light_brightness: rule.keyboard_brightness.or(imm_bright),
+                            light_mode: rule.light_mode.or(imm_mode),
                             light_color_hex: rule.light_color_hex.clone(),
                             visual_mode: rule.visual_mode,
                             theme: rule.theme.clone(),
@@ -147,6 +211,45 @@ impl AutomationEngine {
                 }
             }
             return None;
+        }
+
+        // 1b. In-Game Immersive Mode for ANY unconfigured fullscreen game!
+        if cfg.immersive_mode && is_fullscreen_game {
+            if let Some(proc_name) = foreground_proc.filter(|p| !p.trim().is_empty()) {
+                self.app_exit_since = None;
+                let rule_key = proc_name.trim().to_string();
+                if self.active_app_rule.as_deref() != Some(rule_key.as_str()) {
+                    match &self.pending_app_rule {
+                        Some((k, since)) if k.eq_ignore_ascii_case(&rule_key) && now.duration_since(*since) >= enter_debounce => {
+                            self.active_app_rule = Some(rule_key.clone());
+                            self.pending_app_rule = None;
+                            self.manual_override = false;
+                            self.last_on_ac = Some(on_ac);
+                            let (imm_mode, imm_bright) = immersive_light();
+                            let pretty = rule_key.trim_end_matches(".exe");
+                            return Some(AutoApplyAction {
+                                reason: format!("Immersive Mode: {pretty}"),
+                                is_game_enter: true,
+                                is_game_exit: false,
+                                mode: current_mode,
+                                fan_preset: None,
+                                refresh_rate_hz: max_panel_hz,
+                                light_brightness: imm_bright,
+                                light_mode: imm_mode,
+                                light_color_hex: None,
+                                visual_mode: None,
+                                theme: None,
+                            });
+                        }
+                        Some((k, _)) if k.eq_ignore_ascii_case(&rule_key) => return None,
+                        _ => {
+                            self.pending_app_rule = Some((rule_key, now));
+                            return None;
+                        }
+                    }
+                }
+                return None;
+            }
         }
 
         self.pending_app_rule = None;

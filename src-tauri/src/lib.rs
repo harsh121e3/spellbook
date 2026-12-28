@@ -144,11 +144,21 @@ fn hide_window_force(win: &WebviewWindow) {
             let _ = ShowWindow(HWND(raw_hwnd.0), SW_HIDE);
         }
     }
+    if win.label() == "main" {
+        tauri::async_runtime::spawn(async move {
+            let _ = tauri::async_runtime::spawn_blocking(|| {
+                spellbook_core::system_info::trim_spellbook_process_tree_working_set();
+            })
+            .await;
+        });
+    }
 }
 
 fn show_and_focus_window(win: &WebviewWindow) {
     let _ = win.show();
     let _ = win.unminimize();
+    // Brief topmost pulse bypasses Windows foreground-focus lock when summoned from tray or M4 hotkey
+    let _ = win.set_always_on_top(true);
     if let Ok(raw_hwnd) = win.hwnd() {
         unsafe {
             let h = HWND(raw_hwnd.0);
@@ -158,6 +168,7 @@ fn show_and_focus_window(win: &WebviewWindow) {
         }
     }
     let _ = win.set_focus();
+    let _ = win.set_always_on_top(false);
 }
 
 fn light_mode_label(mode: AuraMode) -> &'static str {
@@ -276,7 +287,7 @@ fn toggle_main_window_off_thread(app: &AppHandle, replay_on_show: bool, allow_an
         let focused = win.is_focused().unwrap_or(false);
         if visible && !minimized && focused {
             hide_window_force(&win);
-            schedule_main_hibernation(app.clone(), 5);
+            schedule_main_hibernation(app.clone(), 600);
             return;
         }
     }
@@ -470,7 +481,7 @@ fn emit_toast(app: &AppHandle, cfg: &SpellbookConfig, is_fullscreen: bool, toast
 #[tauri::command]
 async fn hide_to_tray(window: WebviewWindow) {
     hide_window_force(&window);
-    schedule_main_hibernation(window.app_handle().clone(), 5);
+    schedule_main_hibernation(window.app_handle().clone(), 600);
 }
 
 #[tauri::command]
@@ -2484,7 +2495,7 @@ pub fn run(start_minimized: bool) {
                         api.prevent_close();
                         let _ = window.emit("stop-startup-animation", true);
                         let _ = window.hide();
-                        schedule_main_hibernation(window.app_handle().clone(), 5);
+                        schedule_main_hibernation(window.app_handle().clone(), 600);
                     } else {
                         QUITTING.store(true, Ordering::SeqCst);
                     }
@@ -2671,8 +2682,8 @@ pub fn run(start_minimized: bool) {
                 if let Some(win) = app.get_webview_window("main") {
                     hide_window_force(&win);
                 }
-                // Immediately hibernate hidden main WebView2 so autostart runs at ~15-25 MB RAM!
-                schedule_main_hibernation(app.handle().clone(), 2);
+                // Keep hidden WebView2 warm briefly for instant post-boot open, then hibernate to ~18 MB RAM
+                schedule_main_hibernation(app.handle().clone(), 90);
             } else if let Some(win) = app.get_webview_window("main") {
                 show_and_focus_window(&win);
                 schedule_post_open_memory_trim();
@@ -2979,6 +2990,7 @@ pub fn run(start_minimized: bool) {
                         AsusHwEvent::CalculatorKey => {
                             let _ = std::process::Command::new("calc.exe").spawn();
                         }
+                        AsusHwEvent::PowerStateNotice => {}
                         AsusHwEvent::Unknown(code) => {
                             let _ = raw_id;
                             let _ = code;

@@ -159,6 +159,7 @@ struct PreGameSnapshot {
     cpu_fan: FanCurve,
     gpu_fan: FanCurve,
     refresh_rate_hz: u32,
+    screen_overdrive: bool,
     aura: AuraConfig,
     visual_mode: VisualMode,
     color_temp: u8,
@@ -1779,7 +1780,7 @@ impl SpellbookBackend {
                 .duration_since(last.0)
                 .unwrap_or_else(|_| Duration::from_secs(0));
             *last = (now_sys, now_inst);
-            wall_delta >= Duration::from_secs(20)
+            wall_delta >= Duration::from_secs(12)
         } else {
             false
         };
@@ -2093,7 +2094,22 @@ impl SpellbookBackend {
     /// Per-game rules snapshot the user's exact pre-game state (Power Mode, Fan Curves, Refresh Rate,
     /// Keyboard Light Effect & Colour, GameVisual & Theme) and restore it cleanly upon exiting the game!
     pub fn tick_automation(&self, snap: &TelemetrySnapshot) -> Option<(AutoApplyAction, SpellbookConfig)> {
-        let auto_cfg = self.get_config().automation;
+        let full_cfg = self.get_config();
+        let auto_cfg = full_cfg.automation;
+        let is_fullscreen_game = snap.is_fullscreen_active
+            && !full_cfg
+                .hud
+                .is_excluded_process(snap.foreground_process.as_deref())
+            && !snap
+                .foreground_process
+                .as_deref()
+                .map(|p| p.to_ascii_lowercase().contains("spellbook"))
+                .unwrap_or(false);
+        let max_panel_hz = if auto_cfg.immersive_mode {
+            query_primary_display().available_hz.into_iter().max()
+        } else {
+            None
+        };
         let active_rule_exe = self
             .automation
             .lock()
@@ -2122,11 +2138,14 @@ impl SpellbookBackend {
         };
         let action = {
             let mut engine = self.automation.lock().ok()?;
-            engine.evaluate(
+            engine.evaluate_with_immersive(
                 &auto_cfg,
                 snap.power_source,
                 snap.foreground_process.as_deref(),
                 active_game_still_running,
+                is_fullscreen_game,
+                max_panel_hz,
+                full_cfg.performance_mode,
             )?
         };
 
@@ -2159,6 +2178,16 @@ impl SpellbookBackend {
                     updated = cfg.clone();
                 }
                 let _ = set_primary_refresh_rate(prev.refresh_rate_hz);
+                if updated.screen_overdrive != prev.screen_overdrive {
+                    if self.acpi.is_connected() {
+                        let _ = self.acpi.set_screen_overdrive(prev.screen_overdrive);
+                    }
+                    if let Ok(mut cfg) = self.config.lock() {
+                        cfg.screen_overdrive = prev.screen_overdrive;
+                        let _ = cfg.save();
+                        updated = cfg.clone();
+                    }
+                }
                 if let Ok(next) = self.set_aura(prev.aura) {
                     updated = next;
                 }
@@ -2191,6 +2220,7 @@ impl SpellbookBackend {
                         cpu_fan: cur_prof.cpu_fan,
                         gpu_fan: cur_prof.gpu_fan,
                         refresh_rate_hz: cur_hz,
+                        screen_overdrive: cur.screen_overdrive,
                         aura: cur.aura,
                         visual_mode: cur.visual_mode,
                         color_temp: cur.color_temp,
@@ -2208,6 +2238,16 @@ impl SpellbookBackend {
         }
         if let Some(hz) = action.refresh_rate_hz {
             let _ = set_primary_refresh_rate(hz);
+        }
+        if action.is_game_enter && auto_cfg.immersive_mode && !updated.screen_overdrive {
+            if self.acpi.is_connected() {
+                let _ = self.acpi.set_screen_overdrive(true);
+            }
+            if let Ok(mut cfg) = self.config.lock() {
+                cfg.screen_overdrive = true;
+                let _ = cfg.save();
+                updated = cfg.clone();
+            }
         }
         if action.light_brightness.is_some()
             || action.light_mode.is_some()

@@ -799,28 +799,46 @@ fn load_steam_local_art(
     app_id: &str,
 ) -> (Option<String>, Option<String>, Option<String>) {
     let cache_dir = steam_root.join("appcache").join("librarycache");
-    let cover_candidates = [
-        cache_dir.join(app_id).join("library_600x900_2x.jpg"),
-        cache_dir.join(app_id).join("library_600x900.jpg"),
-        cache_dir.join(app_id).join("library_capsule.jpg"),
-        cache_dir.join(format!("{app_id}_library_600x900.jpg")),
-        cache_dir.join(app_id).join("header.jpg"),
-        cache_dir.join(format!("{app_id}_header.jpg")),
-    ];
-    let hero_candidates = [
-        cache_dir.join(app_id).join("library_hero.jpg"),
-        cache_dir.join(format!("{app_id}_library_hero.jpg")),
-        cache_dir.join(app_id).join("header.jpg"),
-        cache_dir.join(format!("{app_id}_header.jpg")),
-    ];
-    let logo_candidates = [
-        cache_dir.join(app_id).join("logo.png"),
-        cache_dir.join(format!("{app_id}_logo.png")),
-        cache_dir.join(app_id).join("library_logo.png"),
-    ];
-    let cover = cover_candidates.iter().find_map(|p| load_local_image_data_url(p));
-    let hero = hero_candidates.iter().find_map(|p| load_local_image_data_url(p));
-    let logo = logo_candidates.iter().find_map(|p| load_local_image_data_url(p));
+    let app_dir = cache_dir.join(app_id);
+
+    // Modern Steam (2025/2026) may nest artwork inside a 40-char hash subfolder under librarycache/<appid>/
+    let mut subdirs: Vec<std::path::PathBuf> = vec![app_dir.clone()];
+    if let Ok(entries) = std::fs::read_dir(&app_dir) {
+        for e in entries.flatten() {
+            if e.path().is_dir() {
+                subdirs.push(e.path());
+            }
+        }
+    }
+
+    let find_in = |names: &[&str], flat_names: &[String]| -> Option<String> {
+        for dir in &subdirs {
+            for n in names {
+                if let Some(url) = load_local_image_data_url(&dir.join(n)) {
+                    return Some(url);
+                }
+            }
+        }
+        for f in flat_names {
+            if let Some(url) = load_local_image_data_url(&cache_dir.join(f)) {
+                return Some(url);
+            }
+        }
+        None
+    };
+
+    let cover = find_in(
+        &["library_600x900_2x.jpg", "library_600x900.jpg", "library_capsule.jpg", "header.jpg"],
+        &[format!("{app_id}_library_600x900.jpg"), format!("{app_id}_header.jpg")],
+    );
+    let hero = find_in(
+        &["library_hero.jpg", "header.jpg"],
+        &[format!("{app_id}_library_hero.jpg"), format!("{app_id}_header.jpg")],
+    );
+    let logo = find_in(
+        &["logo.png", "library_logo.png"],
+        &[format!("{app_id}_logo.png")],
+    );
     (cover, hero, logo)
 }
 
@@ -985,7 +1003,12 @@ pub fn scan_installed_games() -> Vec<InstalledGame> {
                         continue;
                     }
                     let game_dir = steamapps.join("common").join(&dir_name);
-                    if let Some((exe, full_path, _)) = find_primary_exe(&game_dir, 5) {
+                    let found_exe = find_primary_exe(&game_dir, 5).or_else(|| {
+                        appid
+                            .as_deref()
+                            .and_then(|aid| find_primary_exe(&steamapps.join("downloading").join(aid), 5))
+                    });
+                    if let Some((exe, full_path, _)) = found_exe {
                         let key = exe.to_ascii_lowercase();
                         if seen_exes.insert(key) {
                             let (mut cover, mut hero, mut logo) = appid
@@ -1862,6 +1885,12 @@ pub fn build_autostart_task_xml(
         format!("\r\n      <UserId>{}</UserId>", xml_escape(principal_user.trim()))
     };
 
+    let trigger_user_tag = if principal_user.trim().is_empty() {
+        String::new()
+    } else {
+        format!("\r\n      <UserId>{}</UserId>", xml_escape(principal_user.trim()))
+    };
+
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n\
 <Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n\
@@ -1871,8 +1900,8 @@ pub fn build_autostart_task_xml(
   </RegistrationInfo>\r\n\
   <Triggers>\r\n\
     <LogonTrigger>\r\n\
-      <Enabled>true</Enabled>\r\n\
-      <Delay>PT2S</Delay>\r\n\
+      <Enabled>true</Enabled>{trigger_user_tag}\r\n\
+      <Delay>PT3S</Delay>\r\n\
     </LogonTrigger>\r\n\
   </Triggers>\r\n\
   <Principals>\r\n\
@@ -1936,6 +1965,7 @@ pub fn set_start_with_windows(enabled: bool, start_minimized: bool) -> Result<St
             utf16_bytes.extend_from_slice(&unit.to_le_bytes());
         }
 
+        let mut xml_err = String::new();
         if std::fs::write(&tmp_xml, &utf16_bytes).is_ok() {
             let tmp_str = tmp_xml.to_string_lossy().to_string();
             let out = Command::new("schtasks.exe")
@@ -1943,13 +1973,60 @@ pub fn set_start_with_windows(enabled: bool, start_minimized: bool) -> Result<St
                 .creation_flags(CREATE_NO_WINDOW)
                 .output();
             let _ = std::fs::remove_file(&tmp_xml);
-            if let Ok(o) = out {
-                if o.status.success() {
+            match out {
+                Ok(o) if o.status.success() => {
+                    crate::append_log(&format!(
+                        "Autostart task registered (XML): exe={exe_str}, minimized={start_minimized}"
+                    ));
                     return Ok(
                         "Enabled elevated auto-startup (battery-safe, no UAC prompt).".to_string(),
                     );
                 }
+                Ok(o) => {
+                    xml_err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                }
+                Err(e) => {
+                    xml_err = e.to_string();
+                }
             }
+        }
+
+        // Fallback: direct schtasks /Create (never silently fall back to HKCU\Run for elevated apps,
+        // because Windows silently blocks requireAdministrator binaries in HKCU\Run at logon!)
+        let tr_cmd = if args.is_empty() {
+            format!("\"{exe_str}\"")
+        } else {
+            format!("\"{exe_str}\" {args}")
+        };
+        if let Ok(o) = Command::new("schtasks.exe")
+            .args([
+                "/Create",
+                "/TN",
+                AUTOSTART_TASK_NAME,
+                "/SC",
+                "ONLOGON",
+                "/RL",
+                "HIGHEST",
+                "/TR",
+                &tr_cmd,
+                "/F",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            if o.status.success() {
+                crate::append_log(&format!(
+                    "Autostart task registered (CLI fallback after XML error '{xml_err}'): exe={exe_str}"
+                ));
+                return Ok("Enabled elevated auto-startup (no UAC prompt).".to_string());
+            }
+            let cli_err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+            crate::append_log(&format!(
+                "Autostart Task Scheduler registration failed: xml='{xml_err}', cli='{cli_err}'"
+            ));
+            return Err(format!(
+                "Windows Task Scheduler failed to register autostart ({cli_err})"
+            ));
         }
     }
 
@@ -1980,7 +2057,16 @@ pub fn repair_autostart_task_if_needed(start_minimized: bool) -> bool {
         return false;
     }
     let xml_text = String::from_utf8_lossy(&out.stdout);
-    let needs_repair = xml_text.contains("<DisallowStartIfOnBatteries>true</DisallowStartIfOnBatteries>")
+    let current_exe = std::env::current_exe()
+        .ok()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let exe_mismatch = !current_exe.is_empty()
+        && !xml_text
+            .to_ascii_lowercase()
+            .contains(&current_exe.to_ascii_lowercase());
+    let needs_repair = exe_mismatch
+        || xml_text.contains("<DisallowStartIfOnBatteries>true</DisallowStartIfOnBatteries>")
         || xml_text.contains("<StopIfGoingOnBatteries>true</StopIfGoingOnBatteries>")
         || !xml_text.contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>")
         || !xml_text.contains("<StartWhenAvailable>true</StartWhenAvailable>");
@@ -2525,6 +2611,7 @@ mod tests {
         assert!(xml.contains("<StartWhenAvailable>true</StartWhenAvailable>"));
         assert!(xml.contains("<RunLevel>HighestAvailable</RunLevel>"));
         assert!(xml.contains("<Arguments>--minimized</Arguments>"));
-        assert!(xml.contains("<Delay>PT2S</Delay>"));
+        assert!(xml.contains("<Delay>PT3S</Delay>"));
+        assert!(xml.contains("<UserId>ROUGH\\harsh</UserId>"));
     }
 }

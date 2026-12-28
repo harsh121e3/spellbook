@@ -41,6 +41,7 @@ pub enum AsusHwEvent {
     ScreenBrightnessDown,
     ScreenBrightnessUp,
     ChargerEvent,
+    PowerStateNotice,
     MicMuteKey,
     CalculatorKey,
     Unknown(i32),
@@ -63,6 +64,7 @@ impl AsusHwEvent {
             16 => Self::ScreenBrightnessDown,  // 0x10: Fn+F7
             32 => Self::ScreenBrightnessUp,    // 0x20: Fn+F8
             123 => Self::ChargerEvent,         // 0x7B: AC plug/unplug
+            87 | 88 | 207 => Self::PowerStateNotice, // 0x57 / 0x58 / 0xCF: ASUS TUF power/AC EC notifications
             122 | 124 => Self::MicMuteKey,     // 0x7A / 0x7C: M3 Mic mute key (TUF/ROG)
             181 => Self::CalculatorKey,        // 0xB5: Fn+Numpad Enter (Calculator)
             other => Self::Unknown(other),
@@ -114,18 +116,21 @@ fn dispatch_dedup<F>(
     F: Fn(AsusHwEvent, i32),
 {
     let now = Instant::now();
+    let mapped = AsusHwEvent::from_event_id(event_id);
+    let dedup_ms = if mapped == AsusHwEvent::ToggleApp { 450 } else { 140 };
     if let Ok(mut guard) = dedup.lock() {
         if let Some((prev_id, prev_t)) = *guard {
-            if prev_id == event_id && now.duration_since(prev_t) < Duration::from_millis(140) {
+            if prev_id == event_id && now.duration_since(prev_t) < Duration::from_millis(dedup_ms) {
                 return;
             }
         }
         *guard = Some((event_id, now));
     }
-    let mapped = AsusHwEvent::from_event_id(event_id);
-    append_log(&format!(
-        "ASUS HW Event [{source}]: id={event_id} (0x{event_id:02X}) -> {mapped:?}"
-    ));
+    if mapped != AsusHwEvent::PowerStateNotice {
+        append_log(&format!(
+            "ASUS HW Event [{source}]: id={event_id} (0x{event_id:02X}) -> {mapped:?}"
+        ));
+    }
     cb(mapped, event_id);
 }
 

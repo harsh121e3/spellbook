@@ -1027,10 +1027,47 @@ fn check_spellbook_app_update_web_fallback(current_version: &str) -> Result<AppU
     })
 }
 
-/// Queries GitHub Releases (`releases/latest`) for newer Spellbook builds, automatically falling
-/// back to the rate-limit-free `github.com/releases/latest` web endpoint whenever `api.github.com`
-/// returns HTTP 403 (unauthenticated IP rate limit).
+/// Queries GitHub Releases (`releases/latest`) for newer Spellbook builds.
+/// Uses the rate-limit-free `github.com/releases/latest` endpoint FIRST (so background checks never
+/// trip `api.github.com` 403 rate limits), and enriches release notes from `api.github.com` only
+/// when a newer version is actually available.
 pub fn check_spellbook_app_update(current_version: &str) -> Result<AppUpdateInfo, String> {
+    if let Ok(mut info) = check_spellbook_app_update_web_fallback(current_version) {
+        if !info.update_available {
+            return Ok(info);
+        }
+        // Best-effort enrichment of markdown release notes from GitHub REST API
+        let api_url = format!("https://api.github.com/repos/{SPELLBOOK_REPO_SLUG}/releases/latest");
+        if let Ok(o) = Command::new("curl.exe")
+            .args([
+                "-fsSL",
+                "--max-time",
+                "10",
+                "-H",
+                "Accept: application/vnd.github+json",
+                "-A",
+                &format!("Spellbook/{current_version}"),
+                &api_url,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            if o.status.success() {
+                if let Ok(json) = serde_json::from_slice::<Value>(&o.stdout) {
+                    if let Some(body) = json.get("body").and_then(|v| v.as_str()) {
+                        if !body.trim().is_empty() {
+                            info.release_notes = body.trim().to_string();
+                        }
+                    }
+                    if let Some(pub_at) = json.get("published_at").and_then(|v| v.as_str()) {
+                        info.published_at = pub_at.chars().take(10).collect();
+                    }
+                }
+            }
+        }
+        return Ok(info);
+    }
+
     let api_url = format!("https://api.github.com/repos/{SPELLBOOK_REPO_SLUG}/releases/latest");
     let out = Command::new("curl.exe")
         .args([

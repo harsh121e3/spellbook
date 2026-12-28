@@ -484,6 +484,62 @@ export function GameLauncherView({
 
           <button
             type="button"
+            className={`seg-btn ${config.automation.immersive_mode ? "active" : ""}`}
+            style={{ padding: "6px 11px", fontSize: 11.5 }}
+            title="In-Game Immersive Mode: automatically engages screen-reactive AmbientSync RGB (or dim/off), boosts refresh rate & Overdrive in any fullscreen game, and restores on exit"
+            onClick={async () => {
+              const nextOn = !config.automation.immersive_mode;
+              onSetConfig(
+                await api.setAutomation({
+                  ...config.automation,
+                  enabled: nextOn ? true : config.automation.enabled,
+                  paused: nextOn ? false : config.automation.paused,
+                  immersive_mode: nextOn,
+                  immersive_lighting: config.automation.immersive_lighting ?? "ambient",
+                }),
+              );
+              onSetGameRuleMsg(
+                nextOn
+                  ? "Immersive Mode enabled — fullscreen games auto-engage AmbientSync RGB, max Hz & Overdrive."
+                  : "Immersive Mode turned off.",
+              );
+            }}
+          >
+            <Sparkles size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+            Immersive {config.automation.immersive_mode ? "On" : "Off"}
+          </button>
+
+          {config.automation.immersive_mode && (
+            <button
+              type="button"
+              className="seg-btn"
+              style={{ padding: "6px 9px", fontSize: 11 }}
+              title="Cycle keyboard lighting behavior during In-Game Immersive Mode"
+              onClick={async () => {
+                const order = ["ambient", "dim", "off", "keep"] as const;
+                const cur = config.automation.immersive_lighting ?? "ambient";
+                const next = order[(order.indexOf(cur) + 1) % order.length];
+                onSetConfig(
+                  await api.setAutomation({
+                    ...config.automation,
+                    immersive_lighting: next,
+                  }),
+                );
+              }}
+            >
+              RGB:{" "}
+              {config.automation.immersive_lighting === "dim"
+                ? "Dim"
+                : config.automation.immersive_lighting === "off"
+                  ? "Off"
+                  : config.automation.immersive_lighting === "keep"
+                    ? "Keep"
+                    : "Ambient"}
+            </button>
+          )}
+
+          <button
+            type="button"
             className={`seg-btn ${config.automation.enabled && !config.automation.paused ? "active" : ""}`}
             style={{ padding: "6px 11px", fontSize: 11.5 }}
             title="Automatically boost performance & fans while a configured game is running"

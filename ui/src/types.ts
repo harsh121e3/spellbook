@@ -271,6 +271,8 @@ export interface AutomationConfig {
   enabled: boolean;
   paused: boolean;
   auto_switch_on_power: boolean;
+  immersive_mode?: boolean;
+  immersive_lighting?: "ambient" | "dim" | "off" | "keep";
   ac_profile: PowerSourceAutoProfile;
   battery_profile: PowerSourceAutoProfile;
   app_rules: AppAutomationRule[];

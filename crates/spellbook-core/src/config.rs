@@ -632,6 +632,11 @@ pub struct AutomationConfig {
     /// Only switch Power / Refresh Rate / Keyboard Light on AC <-> Battery plug/unplug when true.
     /// Defaults to `false` so unplugging the charger never unexpectedly overrides user settings.
     pub auto_switch_on_power: bool,
+    /// In-Game Immersive Mode: automatically syncs/dims keyboard RGB, boosts panel Hz + Overdrive,
+    /// and silences distractions whenever ANY fullscreen game runs — then restores cleanly on exit.
+    pub immersive_mode: bool,
+    /// Keyboard lighting behavior during Immersive Mode: `"ambient"` | `"dim"` | `"off"` | `"keep"`.
+    pub immersive_lighting: String,
     pub ac_profile: PowerSourceAutoProfile,
     pub battery_profile: PowerSourceAutoProfile,
     pub app_rules: Vec<AppAutomationRule>,
@@ -645,6 +650,8 @@ impl Default for AutomationConfig {
             enabled: true,
             paused: false,
             auto_switch_on_power: false,
+            immersive_mode: false,
+            immersive_lighting: "ambient".to_string(),
             ac_profile: PowerSourceAutoProfile {
                 mode: PerformanceMode::Balanced,
                 refresh_rate_hz: 144,
