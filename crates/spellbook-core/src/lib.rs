@@ -27,6 +27,7 @@ use std::collections::VecDeque;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -164,6 +165,13 @@ struct PreGameSnapshot {
     theme: ThemeId,
 }
 
+struct GpuSwitchGuard<'a>(&'a AtomicBool);
+impl Drop for GpuSwitchGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
 /// Thread-safe backend state shared across Tauri commands, HUD, hotkeys, and automation.
 pub struct SpellbookBackend {
     pub acpi: AsusAcpi,
@@ -180,6 +188,7 @@ pub struct SpellbookBackend {
     last_power_on_ac: Mutex<Option<bool>>,
     last_power_source: Mutex<Option<PowerSource>>,
     pending_eco_switch: Mutex<Option<(bool, Instant)>>,
+    gpu_switch_in_progress: AtomicBool,
     last_cap_assert: Mutex<Instant>,
     boot_cap_reasserted: Mutex<bool>,
     last_wall_tick: Mutex<(SystemTime, Instant)>,
@@ -333,6 +342,7 @@ impl SpellbookBackend {
             last_power_on_ac: Mutex::new(Some(initial_on_ac)),
             last_power_source: Mutex::new(Some(initial_ps)),
             pending_eco_switch: Mutex::new(None),
+            gpu_switch_in_progress: AtomicBool::new(false),
             last_cap_assert: Mutex::new(Instant::now()),
             boot_cap_reasserted: Mutex::new(false),
             last_wall_tick: Mutex::new((SystemTime::now(), Instant::now())),
@@ -866,6 +876,9 @@ impl SpellbookBackend {
     /// Switches GPU routing (`Eco`, `Standard`, `Optimized`, `Ultimate`) with live hardware verification
     /// and explicit `requires_reboot` signaling for BIOS MUX changes.
     pub fn set_gpu_mode_detailed(&self, mode: GpuMode) -> GpuSwitchResult {
+        self.gpu_switch_in_progress.store(true, Ordering::SeqCst);
+        let _switch_guard = GpuSwitchGuard(&self.gpu_switch_in_progress);
+
         if !self.acpi.is_connected() {
             let mut cfg = self.config.lock().expect("config mutex poisoned");
             cfg.gpu_mode = mode;
@@ -962,6 +975,9 @@ impl SpellbookBackend {
                     GpuMode::Standard
                 };
                 let _ = cfg.save();
+                if let Ok(mut pending) = self.pending_eco_switch.lock() {
+                    *pending = None;
+                }
                 let msg = if confirmed_eco {
                     if lively_restarted {
                         "Dedicated dGPU physically powered OFF (Eco verified) — Lively Wallpaper pinned to iGPU & resumed.".to_string()
@@ -1209,6 +1225,8 @@ impl SpellbookBackend {
     /// One-click G-Helper-style discrete GPU recovery: releases wallpaper locks, clears ACPI Eco,
     /// re-scans/enables/restarts the NVIDIA PnP node, and refreshes NVIDIA Display Container services.
     pub fn recover_dgpu(&self) -> GpuSwitchResult {
+        self.gpu_switch_in_progress.store(true, Ordering::SeqCst);
+        let _switch_guard = GpuSwitchGuard(&self.gpu_switch_in_progress);
         if !self.acpi.is_connected() {
             return GpuSwitchResult {
                 config: self.get_config(),
@@ -1976,7 +1994,8 @@ impl SpellbookBackend {
 
         // Self-healing Optimized guard: if AC should be in Standard yet hardware Eco is still stuck ON
         // (e.g. after sleep/wake or driver stall), automatically queue an Eco OFF wake.
-        if !transitioned
+        if !self.gpu_switch_in_progress.load(Ordering::SeqCst)
+            && !transitioned
             && !want_eco_now
             && cfg.gpu_mode == GpuMode::Optimized
             && self.acpi.is_connected()

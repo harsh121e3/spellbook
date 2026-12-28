@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use windows::core::{s, w};
-use windows::Win32::Foundation::HMODULE;
+use windows::Win32::Foundation::{FreeLibrary, HMODULE};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
 #[repr(C)]
@@ -74,6 +74,7 @@ struct NvmlState {
     last_attempt: Option<Instant>,
     handle_missing_until: Option<Instant>,
     idle_backoff_until: Option<Instant>,
+    eco_cooldown_until: Option<Instant>,
 }
 
 static NVML: Mutex<NvmlState> = Mutex::new(NvmlState {
@@ -81,6 +82,7 @@ static NVML: Mutex<NvmlState> = Mutex::new(NvmlState {
     last_attempt: None,
     handle_missing_until: None,
     idle_backoff_until: None,
+    eco_cooldown_until: None,
 });
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -141,6 +143,17 @@ fn try_load() -> Option<NvmlFns> {
 
 fn ensure_loaded<'a>(state: &'a mut NvmlState, force: bool) -> Option<&'a NvmlFns> {
     let now = Instant::now();
+    // Never touch nvml.dll during an Eco/wake transition, even when `force = true`
+    if let Some(until) = state.eco_cooldown_until {
+        if now < until {
+            return None;
+        }
+        state.eco_cooldown_until = None;
+    }
+    if !crate::system_info::query_nvidia_dgpu_pnp_status().1 {
+        state.handle_missing_until = Some(now + Duration::from_secs(10));
+        return None;
+    }
     if !force {
         if let Some(until) = state.handle_missing_until {
             if now < until {
@@ -164,21 +177,43 @@ fn ensure_loaded<'a>(state: &'a mut NvmlState, force: bool) -> Option<&'a NvmlFn
 
 /// Safely pauses NVML polling before/during a GPU Eco transition.
 ///
-/// IMPORTANT: We intentionally do NOT call `nvmlShutdown()` during a live session because
-/// NVIDIA Optimus's `nvml.dll` frequently triggers `0xC0000005` null-pointer access violations
-/// when shut down / re-initialized across live PCIe D3cold power cuts (e.g. unplugging AC).
+/// If the dGPU is still cleanly `AwakeD0` and `DN_STARTED` (before the ACPI Eco power cut),
+/// tears down `nvmlShutdown()` + `FreeLibrary()` so a subsequent Eco -> Wake transition always
+/// starts a fresh NVML session instead of dereferencing stale handles (`0xC0000005`).
+/// If the GPU is already asleep/disconnected (e.g. sudden AC unplug), skips `nvmlShutdown()`
+/// and only enforces a hard cooldown.
 pub fn shutdown_for_eco() {
     if let Ok(mut state) = NVML.lock() {
-        let until = Instant::now() + Duration::from_secs(25);
+        let now = Instant::now();
+        let until = now + Duration::from_secs(30);
+        state.eco_cooldown_until = Some(until);
         state.handle_missing_until = Some(until);
         state.idle_backoff_until = Some(until);
+        let safe_to_unload = state.fns.is_some()
+            && crate::system_info::query_nvidia_dgpu_power_state()
+                == crate::system_info::DgpuPowerState::AwakeD0
+            && crate::system_info::query_nvidia_dgpu_pnp_status().1;
+        if safe_to_unload {
+            if let Some(fns) = state.fns.take() {
+                unsafe {
+                    if let Some(shutdown) = fns._shutdown {
+                        let _ = shutdown();
+                    }
+                    let _ = FreeLibrary(fns._module);
+                }
+            }
+        }
     }
 }
 
 /// Allows NVML polling to resume smoothly after the dGPU wakes from Eco on AC power.
+/// Gives PCIe re-enumeration and `NVDisplay.ContainerLocalSystem` 8 seconds to finish binding
+/// before touching `nvml.dll`.
 pub fn resume_from_eco() {
     if let Ok(mut state) = NVML.lock() {
-        state.handle_missing_until = Some(Instant::now() + Duration::from_secs(2));
+        let ready = Instant::now() + Duration::from_secs(8);
+        state.eco_cooldown_until = Some(ready);
+        state.handle_missing_until = Some(ready);
         state.idle_backoff_until = None;
     }
 }

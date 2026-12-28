@@ -282,6 +282,13 @@ pub fn apply_visual(mode: VisualMode, color_temp: u8) -> Result<(), String> {
         summary
     ));
 
+    if output.to_ascii_lowercase().contains("file not exist") {
+        return Err(
+            "ASUS GameVisual ICM color profile is missing in C:\\ProgramData\\ASUS\\GameVisual\\ — install your laptop's ASUS ICM profile to enable GameVisual."
+                .to_string(),
+        );
+    }
+
     Ok(())
 }
 
