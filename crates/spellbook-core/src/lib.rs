@@ -2105,15 +2105,40 @@ impl SpellbookBackend {
     pub fn tick_automation(&self, snap: &TelemetrySnapshot) -> Option<(AutoApplyAction, SpellbookConfig)> {
         let full_cfg = self.get_config();
         let auto_cfg = full_cfg.automation;
+        let is_system_or_launcher_ui = snap
+            .foreground_process
+            .as_deref()
+            .map(|p| {
+                let low = p.trim().to_ascii_lowercase();
+                let stem = low.strip_suffix(".exe").unwrap_or(&low);
+                matches!(
+                    stem,
+                    "spellbook"
+                        | "lockapp"
+                        | "searchhost"
+                        | "searchapp"
+                        | "shellexperiencehost"
+                        | "startmenuexperiencehost"
+                        | "applicationframehost"
+                        | "textinputhost"
+                        | "dwm"
+                        | "logonui"
+                        | "steam"
+                        | "steamwebhelper"
+                        | "epicgameslauncher"
+                        | "discord"
+                        | "code"
+                        | "windowsterminal"
+                        | "taskmgr"
+                        | "snippingtool"
+                ) || low.contains("spellbook")
+            })
+            .unwrap_or(true);
         let is_fullscreen_game = snap.is_fullscreen_active
+            && !is_system_or_launcher_ui
             && !full_cfg
                 .hud
-                .is_excluded_process(snap.foreground_process.as_deref())
-            && !snap
-                .foreground_process
-                .as_deref()
-                .map(|p| p.to_ascii_lowercase().contains("spellbook"))
-                .unwrap_or(false);
+                .is_excluded_process(snap.foreground_process.as_deref());
         let max_panel_hz = if auto_cfg.immersive_mode {
             query_primary_display().available_hz.into_iter().max()
         } else {
