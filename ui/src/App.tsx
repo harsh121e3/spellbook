@@ -443,8 +443,11 @@ export function App() {
 
         if (!initDoneRef.current) {
           initDoneRef.current = true;
+          const isReopenedFromTray =
+            typeof window !== "undefined" &&
+            Boolean((window as unknown as { __SPELLBOOK_REOPENED__?: boolean }).__SPELLBOOK_REOPENED__);
           const bootThemeMode = startupThemeModeRef.current;
-          if (bootThemeMode === "fresh-random") {
+          if (!isReopenedFromTray && bootThemeMode === "fresh-random") {
             const rolled = generateRandomCustomTheme();
             setRandomPreviewTheme(rolled);
             applyThemeToDocument(
@@ -454,7 +457,7 @@ export function App() {
               surfaceAppearanceRef.current,
               [...(c.custom_themes ?? []), rolled],
             );
-          } else if (bootThemeMode === "shuffle-saved") {
+          } else if (!isReopenedFromTray && bootThemeMode === "shuffle-saved") {
             const pool = [
               "system",
               "material",

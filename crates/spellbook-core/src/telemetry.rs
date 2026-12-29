@@ -511,7 +511,7 @@ pub fn sample_telemetry_with_visibility(
             battery_remaining_mwh: None,
             battery_max_mwh: None,
             battery_time_remaining_secs: None,
-            battery_is_charging: power_source == PowerSource::Ac,
+            battery_is_charging: power_source != PowerSource::Battery,
             battery_is_discharging: power_source == PowerSource::Battery,
             power_source,
             screen_brightness: fallback_brightness,

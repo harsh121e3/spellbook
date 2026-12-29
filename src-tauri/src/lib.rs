@@ -269,7 +269,10 @@ fn show_or_recreate_main_window_off_thread(app: &AppHandle) {
     }
     if let Some(cfg) = app.config().app.windows.first() {
         if let Ok(builder) = WebviewWindowBuilder::from_config(app, cfg) {
-            if let Ok(win) = builder.build() {
+            if let Ok(win) = builder
+                .initialization_script("window.__SPELLBOOK_REOPENED__ = true;")
+                .build()
+            {
                 if let Ok(ico) = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png")) {
                     let _ = win.set_icon(ico);
                 }
