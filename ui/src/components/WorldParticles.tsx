@@ -1,4 +1,6 @@
 import { useEffect, useRef } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { isTauri } from "../api";
 import type { CustomParticleKind, CustomTheme, PerformanceMode, ThemeId } from "../types";
 
 interface Particle {
@@ -68,8 +70,76 @@ export function WorldParticles({
 
     let rafId = 0;
     let lastDraw = 0;
+    let windowVisible = true;
+    let windowFocused = typeof document !== "undefined" ? document.hasFocus() : true;
+    let disposed = false;
     let width = window.innerWidth;
     let height = window.innerHeight;
+    let drawFrame: (now: number) => void = () => {};
+
+    // Cache CSS theme variables instead of calling getComputedStyle() 33x/sec inside rAF!
+    const readThemeColors = () => {
+      const styles = getComputedStyle(document.documentElement);
+      return {
+        accent: styles.getPropertyValue("--accent").trim() || "#E8F4FF",
+        accent2: styles.getPropertyValue("--accent-2").trim() || "#7AD7F0",
+        gold: styles.getPropertyValue("--wyrm-gold").trim() || "#D4AF37",
+      };
+    };
+    let cachedColors = readThemeColors();
+
+    const shouldRun = () => !disposed && windowVisible && windowFocused && !document.hidden;
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+    const syncLoop = () => {
+      document.documentElement.classList.toggle("window-hidden", !windowVisible || document.hidden);
+      if (shouldRun()) {
+        cachedColors = readThemeColors();
+        if (rafId === 0) {
+          lastDraw = 0;
+          rafId = window.requestAnimationFrame(drawFrame);
+        }
+      } else {
+        stopLoop();
+      }
+    };
+
+    const onBlur = () => {
+      windowFocused = false;
+      syncLoop();
+    };
+    const onFocus = () => {
+      windowFocused = true;
+      windowVisible = true;
+      syncLoop();
+    };
+    const onVis = () => {
+      syncLoop();
+    };
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
+
+    let unlistenVis: (() => void) | null = null;
+    if (isTauri()) {
+      listen<boolean>("window-visibility", (ev) => {
+        windowVisible = Boolean(ev.payload);
+        if (windowVisible) windowFocused = true;
+        syncLoop();
+      })
+        .then((fn) => {
+          if (disposed) {
+            fn();
+          } else {
+            unlistenVis = fn;
+          }
+        })
+        .catch(() => {});
+    }
 
     const SCALE = 0.5; // 50% backing resolution cuts canvas GPU/RAM by 75% with identical soft glow
     const resize = () => {
@@ -124,15 +194,14 @@ export function WorldParticles({
       alt: i % 3 === 0,
     }));
 
-    const draw = (now: number) => {
-      rafId = window.requestAnimationFrame(draw);
-      if (document.hidden || now - lastDraw < 30) return;
+    drawFrame = (now: number) => {
+      rafId = 0;
+      if (!shouldRun()) return;
+      rafId = window.requestAnimationFrame(drawFrame);
+      if (now - lastDraw < 42) return;
       lastDraw = now;
 
-      const styles = getComputedStyle(document.documentElement);
-      const accent = styles.getPropertyValue("--accent").trim() || "#E8F4FF";
-      const accent2 = styles.getPropertyValue("--accent-2").trim() || "#7AD7F0";
-      const gold = styles.getPropertyValue("--wyrm-gold").trim() || "#D4AF37";
+      const { accent, accent2, gold } = cachedColors;
 
       ctx.clearRect(0, 0, width, height);
 
@@ -337,10 +406,15 @@ export function WorldParticles({
       }
     };
 
-    rafId = window.requestAnimationFrame(draw);
+    syncLoop();
     return () => {
-      window.cancelAnimationFrame(rafId);
+      disposed = true;
+      stopLoop();
+      if (unlistenVis) unlistenVis();
       window.removeEventListener("resize", resize);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
     };
   }, [kind, theme, density, speedMul]);
 

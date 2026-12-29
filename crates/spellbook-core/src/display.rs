@@ -102,6 +102,9 @@ pub fn set_primary_refresh_rate(hz: u32) -> Result<(), String> {
     if !ok {
         return Err("Failed to query current display mode".to_string());
     }
+    if mode.dmDisplayFrequency == hz {
+        return Ok(());
+    }
 
     mode.dmDisplayFrequency = hz;
     mode.dmFields = DM_DISPLAYFREQUENCY;

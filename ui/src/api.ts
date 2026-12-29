@@ -34,7 +34,7 @@ import type {
   VisualMode,
 } from "./types";
 
-export const APP_VERSION = "1.9.0";
+export const APP_VERSION = "1.10.3";
 
 export const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 

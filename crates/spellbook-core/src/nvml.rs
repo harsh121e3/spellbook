@@ -75,6 +75,7 @@ struct NvmlState {
     handle_missing_until: Option<Instant>,
     idle_backoff_until: Option<Instant>,
     eco_cooldown_until: Option<Instant>,
+    last_sample: Option<(Instant, NvmlSample)>,
 }
 
 static NVML: Mutex<NvmlState> = Mutex::new(NvmlState {
@@ -83,6 +84,7 @@ static NVML: Mutex<NvmlState> = Mutex::new(NvmlState {
     handle_missing_until: None,
     idle_backoff_until: None,
     eco_cooldown_until: None,
+    last_sample: None,
 });
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -189,6 +191,7 @@ pub fn shutdown_for_eco() {
         state.eco_cooldown_until = Some(until);
         state.handle_missing_until = Some(until);
         state.idle_backoff_until = Some(until);
+        state.last_sample = None;
         let safe_to_unload = state.fns.is_some()
             && crate::system_info::query_nvidia_dgpu_power_state()
                 == crate::system_info::DgpuPowerState::AwakeD0
@@ -215,6 +218,7 @@ pub fn resume_from_eco() {
         state.eco_cooldown_until = Some(ready);
         state.handle_missing_until = Some(ready);
         state.idle_backoff_until = None;
+        state.last_sample = None;
     }
 }
 
@@ -268,30 +272,41 @@ pub fn apply_gpu_clock_cap(max_mhz: u32) -> Result<String, String> {
 }
 
 /// Polls NVIDIA GPU 0 temperature, utilization, real milliwatt power draw, and core/mem clocks.
-/// When `allow_frequent` is `false` (Hybrid Standard/Optimized on idle desktop), throttles polling
-/// behind an adaptive idle cooldown (`20s` when utilization <= 2%) so Spellbook never resets
-/// NVIDIA Optimus's ~5-second D3cold sleep timer and never causes a sleep <-> wake loop.
-pub fn sample_nvidia_gpu_guarded(allow_frequent: bool) -> NvmlSample {
+/// Returns `(sample, skipped_by_guard)`. When `skipped_by_guard` is `true` (idle desktop backoff,
+/// Eco cooldown, or 2-second active-gaming cache), callers must NOT fall back to ACPI `TEMP_GPU`
+/// so Spellbook never resets NVIDIA Optimus's D3cold sleep timer or causes 1-second gaming hitches.
+pub fn sample_nvidia_gpu_guarded_ex(allow_frequent: bool) -> (NvmlSample, bool) {
     let Ok(mut state) = NVML.lock() else {
-        return NvmlSample::default();
+        return (NvmlSample::default(), true);
     };
     let now = Instant::now();
-    if !allow_frequent {
-        if let Some(until) = state.idle_backoff_until {
-            if now < until {
-                return NvmlSample::default();
+    if let Some(until) = state.eco_cooldown_until {
+        if now < until {
+            return (NvmlSample::default(), true);
+        }
+    }
+    if allow_frequent {
+        // Even in Ultimate mode or fullscreen gaming with HUD open, cap NVML IOCTLs to 0.5 Hz (2s)
+        // because 1 Hz `nvmlDeviceGetPowerUsage` calls cause periodic frametime hitches on RTX 40xx.
+        if let Some((ts, cached)) = state.last_sample {
+            if now.duration_since(ts) < Duration::from_secs(2) {
+                return (cached, true);
             }
+        }
+    } else if let Some(until) = state.idle_backoff_until {
+        if now < until {
+            return (NvmlSample::default(), true);
         }
     }
     let Some(fns) = ensure_loaded(&mut state, false) else {
-        return NvmlSample::default();
+        return (NvmlSample::default(), false);
     };
 
     unsafe {
         let mut dev: *mut c_void = std::ptr::null_mut();
         if (fns.get_handle)(0, &mut dev) != 0 || dev.is_null() {
             state.handle_missing_until = Some(now + Duration::from_secs(15));
-            return NvmlSample::default();
+            return (NvmlSample::default(), true);
         }
 
         let mut temp: u32 = 0;
@@ -348,14 +363,20 @@ pub fn sample_nvidia_gpu_guarded(allow_frequent: bool) -> NvmlSample {
             );
         }
 
-        NvmlSample {
+        let sample = NvmlSample {
             temp_c,
             utilization_pct,
             power_watts,
             core_clock_mhz,
             mem_clock_mhz,
-        }
+        };
+        state.last_sample = Some((now, sample));
+        (sample, false)
     }
+}
+
+pub fn sample_nvidia_gpu_guarded(allow_frequent: bool) -> NvmlSample {
+    sample_nvidia_gpu_guarded_ex(allow_frequent).0
 }
 
 pub fn sample_nvidia_gpu() -> NvmlSample {

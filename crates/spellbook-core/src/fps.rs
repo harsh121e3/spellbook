@@ -238,6 +238,7 @@ struct RingState {
 
 static ETW_STARTED: AtomicBool = AtomicBool::new(false);
 static ETW_ACTIVE: AtomicBool = AtomicBool::new(false);
+static FPS_NEEDED: AtomicBool = AtomicBool::new(false);
 static TARGET_PID: AtomicU32 = AtomicU32::new(0);
 static LAST_ANY_PID: AtomicU32 = AtomicU32::new(0);
 static SESSION_HANDLE_ATOMIC: AtomicUsize = AtomicUsize::new(0);
@@ -276,7 +277,7 @@ fn build_properties() -> EventTraceProperties {
 }
 
 unsafe extern "system" fn etw_record_callback(record: *mut EventRecord) {
-    if record.is_null() {
+    if record.is_null() || !FPS_NEEDED.load(Ordering::Relaxed) {
         return;
     }
     let hdr = unsafe { &(*record).event_header };
@@ -419,12 +420,17 @@ fn run_etw_session() -> Result<(), String> {
         ETW_ACTIVE.store(true, Ordering::SeqCst);
         append_log("FPS monitor: Kernel ETW DxgKrnl Present_Info session active");
 
-        // Flush ETW buffers every 250 ms so FPS updates live instead of waiting for kernel flush
+        // Flush ETW buffers every 250 ms ONLY while the main window or HUD needs live FPS.
+        // When hidden in tray with HUD off, skip ControlTraceW flushes completely for zero game stutter.
         std::thread::spawn(move || loop {
-            std::thread::sleep(Duration::from_millis(250));
+            let needed = FPS_NEEDED.load(Ordering::Relaxed);
+            std::thread::sleep(Duration::from_millis(if needed { 250 } else { 1500 }));
             let h = SESSION_HANDLE_ATOMIC.load(Ordering::Relaxed) as u64;
             if h == 0 {
                 break;
+            }
+            if !FPS_NEEDED.load(Ordering::Relaxed) {
+                continue;
             }
             let mut flush_props = build_properties();
             let _ = ControlTraceW(h, std::ptr::null(), &mut flush_props, EVENT_TRACE_CONTROL_FLUSH);
@@ -440,6 +446,11 @@ fn run_etw_session() -> Result<(), String> {
         let _ = StopTraceW(session_handle, SESSION_NAME_UTF16.as_ptr(), &mut p);
         Ok(())
     }
+}
+
+/// Enables or pauses live ETW FPS tracking so hidden tray mode incurs zero kernel flush overhead.
+pub fn set_fps_needed(needed: bool) {
+    FPS_NEEDED.store(needed, Ordering::Relaxed);
 }
 
 /// Updates the foreground target process ID tracked by the kernel ETW FPS counter.

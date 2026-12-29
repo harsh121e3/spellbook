@@ -39,6 +39,11 @@ html.hud-root, html.hud-root body, html.hud-root #root {
   background: transparent !important;
 }
 
+html.window-hidden * {
+  animation-play-state: paused !important;
+  transition: none !important;
+}
+
 /* Liquid Glass: true frosted glassmorphism with specular sheen & high-saturation backdrop blur */
 html[data-theme="liquid-glass"] .topbar,
 html[data-theme="liquid-glass"] .card,

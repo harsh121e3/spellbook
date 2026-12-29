@@ -137,6 +137,7 @@ fn show_window_no_activate(win: &WebviewWindow) {
 fn hide_window_force(win: &WebviewWindow) {
     if win.label() == "main" {
         let _ = win.emit("stop-startup-animation", true);
+        let _ = win.emit("window-visibility", false);
     }
     let _ = win.hide();
     if let Ok(raw_hwnd) = win.hwnd() {
@@ -155,6 +156,9 @@ fn hide_window_force(win: &WebviewWindow) {
 }
 
 fn show_and_focus_window(win: &WebviewWindow) {
+    if win.label() == "main" {
+        let _ = win.emit("window-visibility", true);
+    }
     let _ = win.show();
     let _ = win.unminimize();
     // Brief topmost pulse bypasses Windows foreground-focus lock when summoned from tray or M4 hotkey
@@ -287,7 +291,7 @@ fn toggle_main_window_off_thread(app: &AppHandle, replay_on_show: bool, allow_an
         let focused = win.is_focused().unwrap_or(false);
         if visible && !minimized && focused {
             hide_window_force(&win);
-            schedule_main_hibernation(app.clone(), 600);
+            schedule_main_hibernation(app.clone(), 45);
             return;
         }
     }
@@ -481,7 +485,7 @@ fn emit_toast(app: &AppHandle, cfg: &SpellbookConfig, is_fullscreen: bool, toast
 #[tauri::command]
 async fn hide_to_tray(window: WebviewWindow) {
     hide_window_force(&window);
-    schedule_main_hibernation(window.app_handle().clone(), 600);
+    schedule_main_hibernation(window.app_handle().clone(), 45);
 }
 
 #[tauri::command]
@@ -2494,8 +2498,9 @@ pub fn run(start_minimized: bool) {
                     if cfg.minimize_to_tray {
                         api.prevent_close();
                         let _ = window.emit("stop-startup-animation", true);
+                        let _ = window.emit("window-visibility", false);
                         let _ = window.hide();
-                        schedule_main_hibernation(window.app_handle().clone(), 600);
+                        schedule_main_hibernation(window.app_handle().clone(), 45);
                     } else {
                         QUITTING.store(true, Ordering::SeqCst);
                     }
@@ -2682,8 +2687,8 @@ pub fn run(start_minimized: bool) {
                 if let Some(win) = app.get_webview_window("main") {
                     hide_window_force(&win);
                 }
-                // Keep hidden WebView2 warm briefly for instant post-boot open, then hibernate to ~18 MB RAM
-                schedule_main_hibernation(app.handle().clone(), 90);
+                // Free WebView2 GPU process quickly after minimized boot (~18 MB RAM, 0% iGPU usage)
+                schedule_main_hibernation(app.handle().clone(), 15);
             } else if let Some(win) = app.get_webview_window("main") {
                 show_and_focus_window(&win);
                 schedule_post_open_memory_trim();
@@ -3401,7 +3406,16 @@ pub fn run(start_minimized: bool) {
                         if do_mem_trim {
                             spellbook_core::system_info::trim_spellbook_process_tree_working_set();
                         }
-                        let snapshot = b.telemetry();
+                        let main_visible = ah
+                            .get_webview_window("main")
+                            .and_then(|w| w.is_visible().ok())
+                            .unwrap_or(false);
+                        let hud_visible = ah
+                            .get_webview_window("hud")
+                            .and_then(|w| w.is_visible().ok())
+                            .unwrap_or(false);
+                        let ui_visible = main_visible || hud_visible;
+                        let mut snapshot = b.telemetry_with_visibility(ui_visible);
                         if let Some(accent_cfg) = b.sync_windows_accent_if_changed() {
                             let _ = ah.emit("config-changed", &accent_cfg);
                         }
@@ -3453,17 +3467,12 @@ pub fn run(start_minimized: bool) {
                         }
                         let cfg = b.get_config();
                         let should_show = should_show_hud_for(&cfg, &snapshot);
-                        let hud_visible = ah
-                            .get_webview_window("hud")
-                            .and_then(|w| w.is_visible().ok())
-                            .unwrap_or(false);
                         if should_show != hud_visible {
                             sync_hud_window_off_thread(&ah, &b);
+                            if should_show && !ui_visible {
+                                snapshot = b.telemetry_with_visibility(true);
+                            }
                         }
-                        let main_visible = ah
-                            .get_webview_window("main")
-                            .and_then(|w| w.is_visible().ok())
-                            .unwrap_or(false);
                         if main_visible || should_show {
                             let _ = ah.emit("telemetry-tick", &snapshot);
                         }
@@ -3480,7 +3489,8 @@ pub fn run(start_minimized: bool) {
                         let b = light_backend.clone();
                         let delay_ms = match light.mode {
                             AuraMode::AudioPulse | AuraMode::CyberFlicker => 85,
-                            AuraMode::AmbientSync | AuraMode::Heartbeat | AuraMode::Ember => 95,
+                            AuraMode::AmbientSync => 250,
+                            AuraMode::Heartbeat | AuraMode::Ember => 110,
                             AuraMode::KeypressRipple
                             | AuraMode::DualWave
                             | AuraMode::Aurora
@@ -3489,6 +3499,15 @@ pub fn run(start_minimized: bool) {
                         };
                         let _ = tauri::async_runtime::spawn_blocking(move || {
                             let snap = b.cached_telemetry();
+                            // Never run GDI StretchBlt screen capture during fullscreen dGPU rendering:
+                            // reading back RTX VRAM -> RAM stalls DirectFlip/MPO and causes Hybrid/dGPU stutter.
+                            if light.mode == AuraMode::AmbientSync
+                                && snap.is_fullscreen_active
+                                && snap.hw_gpu_eco != Some(true)
+                                && snap.gpu_mode != GpuMode::Eco
+                            {
+                                return;
+                            }
                             b.tick_dynamic_light(
                                 snap.cpu_temp_c,
                                 snap.gpu_temp_c,

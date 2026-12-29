@@ -60,7 +60,8 @@ use crate::system_info::{
 };
 use crate::telemetry::{
     logical_drives_bitmask, open_drive_in_explorer, read_power_source, sample_storage_and_drives,
-    sample_telemetry, ExternalDriveInfo, PowerSource, TelemetrySnapshot, TempSample,
+    sample_telemetry_with_visibility, ExternalDriveInfo, PowerSource, TelemetrySnapshot,
+    TempSample,
 };
 use crate::visual::{apply_visual, is_splendid_available, VisualMode};
 
@@ -498,11 +499,20 @@ impl SpellbookBackend {
     }
 
     pub fn telemetry(&self) -> TelemetrySnapshot {
-        let (mode, gpu, brightness) = self
+        self.telemetry_with_visibility(true)
+    }
+
+    pub fn telemetry_with_visibility(&self, ui_visible: bool) -> TelemetrySnapshot {
+        let (mode, gpu, brightness, need_cpu_temp) = self
             .config
             .lock()
-            .map(|c| (c.performance_mode, c.gpu_mode, c.screen_brightness))
-            .unwrap_or((PerformanceMode::Balanced, GpuMode::Standard, 75));
+            .map(|c| {
+                let need_temp = c.aura.brightness > 0
+                    && !c.aura.accent_sync
+                    && c.aura.mode == AuraMode::TempGradient;
+                (c.performance_mode, c.gpu_mode, c.screen_brightness, need_temp)
+            })
+            .unwrap_or((PerformanceMode::Balanced, GpuMode::Standard, 75, false));
 
         let (active_rule, manual_override) = self
             .automation
@@ -510,7 +520,7 @@ impl SpellbookBackend {
             .map(|a| (a.active_rule_name(), a.is_manual_override()))
             .unwrap_or((None, false));
 
-        let (storage, external_drives) = {
+        let (storage, external_drives) = if ui_visible {
             let current_mask = logical_drives_bitmask();
             let mut cache = self.storage_cache.lock().expect("storage cache poisoned");
             if current_mask != cache.last_mask || cache.last_refresh.elapsed() >= Duration::from_secs(12) {
@@ -521,12 +531,15 @@ impl SpellbookBackend {
                 cache.last_refresh = Instant::now();
             }
             (cache.primary_gb, cache.external_drives.clone())
+        } else {
+            let cache = self.storage_cache.lock().expect("storage cache poisoned");
+            (cache.primary_gb, cache.external_drives.clone())
         };
         let snap = {
             let mut sys = self.sys.lock().expect("sysinfo mutex poisoned");
             let mut history = self.history.lock().expect("history mutex poisoned");
             let mut fps_history = self.fps_history.lock().expect("fps history mutex poisoned");
-            sample_telemetry(
+            sample_telemetry_with_visibility(
                 &mut sys,
                 &self.acpi,
                 &mut history,
@@ -540,6 +553,8 @@ impl SpellbookBackend {
                 manual_override,
                 self.is_amd_cpu,
                 self.gpu_inventory.is_nvidia_gpu,
+                ui_visible,
+                need_cpu_temp,
             )
         };
         if let Ok(mut guard) = self.latest_telemetry.lock() {
@@ -2123,14 +2138,32 @@ impl SpellbookBackend {
                         | "textinputhost"
                         | "dwm"
                         | "logonui"
+                        | "systemsettings"
                         | "steam"
                         | "steamwebhelper"
                         | "epicgameslauncher"
                         | "discord"
                         | "code"
+                        | "antigravity"
+                        | "cursor"
+                        | "electron"
+                        | "windhawk"
                         | "windowsterminal"
+                        | "powershell"
+                        | "pwsh"
+                        | "cmd"
                         | "taskmgr"
                         | "snippingtool"
+                        | "spotify"
+                        | "obsidian"
+                        | "notion"
+                        | "zoom"
+                        | "teams"
+                        | "ms-teams"
+                        | "slack"
+                        | "telegram"
+                        | "whatsapp"
+                        | "abdownloadmanager"
                 ) || low.contains("spellbook")
             })
             .unwrap_or(true);

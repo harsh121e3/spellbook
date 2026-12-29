@@ -18,7 +18,7 @@ use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
     ReleaseDC, SelectObject, SetStretchBltMode, StretchBlt, BITMAPINFO, BITMAPINFOHEADER,
-    BI_RGB, DIB_RGB_COLORS, HALFTONE, SRCCOPY,
+    BI_RGB, COLORONCOLOR, DIB_RGB_COLORS, SRCCOPY,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
@@ -443,7 +443,7 @@ fn sample_screen_dominant_rgb() -> Option<(u8, u8, u8)> {
             return None;
         }
         let prev = SelectObject(mem_dc, bmp.into());
-        let _ = SetStretchBltMode(mem_dc, HALFTONE);
+        let _ = SetStretchBltMode(mem_dc, COLORONCOLOR);
         let blt_ok = StretchBlt(mem_dc, 0, 0, W, H, Some(screen_dc), 0, 0, sw, sh, SRCCOPY).as_bool();
 
         let mut pixels = vec![0u8; (W * H * 4) as usize];

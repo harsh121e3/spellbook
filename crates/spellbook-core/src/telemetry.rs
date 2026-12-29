@@ -434,16 +434,115 @@ pub fn sample_telemetry(
     is_amd_cpu: bool,
     is_nvidia_gpu: bool,
 ) -> TelemetrySnapshot {
+    sample_telemetry_with_visibility(
+        sys,
+        acpi,
+        history,
+        fps_history,
+        performance_mode,
+        gpu_mode,
+        fallback_brightness,
+        storage_gb,
+        external_drives,
+        active_auto_rule,
+        manual_override_active,
+        is_amd_cpu,
+        is_nvidia_gpu,
+        true,
+        true,
+    )
+}
+
+/// Zero-stutter telemetry sampler: when `ui_visible` is `false` (Spellbook minimized in tray AND
+/// floating HUD off), skips NVML, ACPI GPU temp/fan polling, RyzenSMU/RAPL, ETW FPS, and sysinfo
+/// refreshes completely so gaming and NVIDIA Optimus never suffer 1-second polling hitches.
+#[allow(clippy::too_many_arguments)]
+pub fn sample_telemetry_with_visibility(
+    sys: &mut System,
+    acpi: &AsusAcpi,
+    history: &mut VecDeque<TempSample>,
+    fps_history: &mut VecDeque<u32>,
+    performance_mode: PerformanceMode,
+    gpu_mode: GpuMode,
+    fallback_brightness: u8,
+    storage_gb: (f32, f32),
+    external_drives: Vec<ExternalDriveInfo>,
+    active_auto_rule: Option<String>,
+    manual_override_active: bool,
+    is_amd_cpu: bool,
+    is_nvidia_gpu: bool,
+    ui_visible: bool,
+    need_cpu_temp: bool,
+) -> TelemetrySnapshot {
+    crate::fps::set_fps_needed(ui_visible);
+    let (power_source, battery_percent) = read_power_source(acpi);
+    let (foreground_process, foreground_pid, is_fullscreen_active) = query_foreground_window_info();
+    let hw_gpu_eco = acpi.get_gpu_eco();
+    let hw_gpu_mux_ultimate = acpi.get_gpu_mux_ultimate();
+
+    if !ui_visible {
+        let cpu_temp_c = if need_cpu_temp {
+            acpi.get_cpu_temp()
+        } else {
+            None
+        };
+        return TelemetrySnapshot {
+            cpu_temp_c,
+            gpu_temp_c: None,
+            cpu_watts: None,
+            gpu_watts: None,
+            cpu_watts_real: false,
+            gpu_watts_real: false,
+            cpu_usage_pct: 0.0,
+            gpu_usage_pct: None,
+            gpu_core_clock_mhz: None,
+            gpu_mem_clock_mhz: None,
+            cpu_fan_rpm: None,
+            gpu_fan_rpm: None,
+            mid_fan_rpm: None,
+            ram_used_mb: 0,
+            ram_total_mb: 1,
+            storage_used_gb: storage_gb.0,
+            storage_total_gb: storage_gb.1,
+            external_drives,
+            battery_percent,
+            battery_watts: None,
+            battery_rate_watts: None,
+            battery_remaining_mwh: None,
+            battery_max_mwh: None,
+            battery_time_remaining_secs: None,
+            battery_is_charging: power_source == PowerSource::Ac,
+            battery_is_discharging: power_source == PowerSource::Battery,
+            power_source,
+            screen_brightness: fallback_brightness,
+            fps: None,
+            fps_source: if crate::fps::is_etw_active() {
+                "etw".to_string()
+            } else {
+                "dwm".to_string()
+            },
+            fps_history: fps_history.iter().copied().collect(),
+            live_light_hex: crate::light_engine::latest_live_rgb_hex(),
+            audio_peak_pct: crate::light_engine::latest_audio_peak_pct(),
+            performance_mode,
+            gpu_mode,
+            hw_gpu_eco,
+            hw_gpu_mux_ultimate,
+            acpi_connected: acpi.is_connected(),
+            is_fullscreen_active,
+            foreground_process,
+            active_auto_rule,
+            manual_override_active,
+            temp_history: history.iter().copied().collect(),
+        };
+    }
+
     sys.refresh_cpu_usage();
     sys.refresh_memory();
 
     let cpu_usage_pct = sys.global_cpu_usage();
     let ram_used_mb = sys.used_memory() / (1024 * 1024);
     let ram_total_mb = (sys.total_memory() / (1024 * 1024)).max(1);
-    let (power_source, battery_percent) = read_power_source(acpi);
-    let (foreground_process, foreground_pid, is_fullscreen_active) = query_foreground_window_info();
-    let hw_gpu_eco = acpi.get_gpu_eco();
-    let hw_gpu_mux_ultimate = acpi.get_gpu_mux_ultimate();
     let nv_pnp_state = if is_nvidia_gpu {
         crate::system_info::query_nvidia_dgpu_power_state()
     } else {
@@ -459,24 +558,31 @@ pub fn sample_telemetry(
         || nv_sleeping_or_absent;
 
     // Zero-wake Hybrid telemetry:
-    // - When Windows PnP reports the NVIDIA dGPU is Absent (Eco/phantom) or in D3 sleep, skip
-    //   BOTH NVML and ACPI GPU temp polling completely so we never wake it or show phantom flickers.
-    // - When in D0 on idle desktop (non-fullscreen Hybrid), throttle NVML behind a 20s idle cooldown
-    //   so Spellbook never resets NVIDIA Optimus's ~5s D3cold sleep timer.
+    // - When Windows PnP reports the NVIDIA dGPU is Absent (Eco/phantom), SleepingD3, or Unknown
+    //   in Hybrid mode, skip BOTH NVML and ACPI GPU temp polling so we never wake it or stutter Optimus.
+    // - When NVML skips polling intentionally (20s idle desktop backoff or 2s active cache), NEVER
+    //   fall back to `acpi.get_gpu_temp()` — doing so defeated the backoff and caused D0/D3 wake hitches.
     let (nv, acpi_gpu_temp) = if dgpu_sleeping {
         if nv_sleeping_or_absent {
             crate::nvml::clear_idle_backoff();
         }
         (crate::nvml::NvmlSample::default(), None)
     } else if is_nvidia_gpu {
-        let allow_frequent = gpu_mode == GpuMode::Ultimate || is_fullscreen_active;
-        let nv_sample = crate::nvml::sample_nvidia_gpu_guarded(allow_frequent);
-        let fallback_temp = if nv_sample.temp_c.is_none() {
-            acpi.get_gpu_temp()
+        let can_poll_nv = gpu_mode == GpuMode::Ultimate
+            || nv_pnp_state == crate::system_info::DgpuPowerState::AwakeD0;
+        if !can_poll_nv {
+            (crate::nvml::NvmlSample::default(), None)
         } else {
-            None
-        };
-        (nv_sample, fallback_temp)
+            let allow_frequent = gpu_mode == GpuMode::Ultimate || is_fullscreen_active;
+            let (nv_sample, skipped_by_guard) =
+                crate::nvml::sample_nvidia_gpu_guarded_ex(allow_frequent);
+            let fallback_temp = if !skipped_by_guard && nv_sample.temp_c.is_none() {
+                acpi.get_gpu_temp()
+            } else {
+                None
+            };
+            (nv_sample, fallback_temp)
+        }
     } else {
         (crate::nvml::NvmlSample::default(), acpi.get_gpu_temp())
     };
